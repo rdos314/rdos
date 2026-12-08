@@ -109,8 +109,8 @@ FindHostByAddress       Proc near
     push ds
     push es
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
 ;
     EnterSection ds:ip_cache_section
     mov ax,ds:ip_cache_list
@@ -119,7 +119,7 @@ find_address_loop:
     or ax,ax
     jz find_address_fail
 ;
-    mov es,ax
+    mov es,eax
     cmp edx,es:host_addr
     je find_address_ok
 ;
@@ -133,7 +133,7 @@ find_address_fail:
 
 find_address_ok:
     LeaveSection ds:ip_cache_section
-    mov ax,es
+    mov eax,es
     movzx ebx,ds:ip_cache_entry_size
     clc
 
@@ -164,8 +164,8 @@ FindHostByName  Proc near
     push fs
     push esi
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:ip_cache_section
     mov ax,ds:ip_cache_list
 
@@ -173,22 +173,22 @@ find_name_loop:
     or ax,ax
     jz find_name_fail
 ;
-    mov fs,ax
+    mov fs,eax
     push edi
 ;
     movzx esi,ds:ip_cache_entry_size
 
 find_name_check:
-    movzx bx,byte ptr es:[edi]
+    movzx ebx,byte ptr es:[edi]
     or bl,bl
     jz find_name_check_end
 ;
-    mov al,byte ptr cs:[bx].char_tab
+    mov al,byte ptr cs:[ebx].char_tab
     or al,al
     jz find_name_fail_pop
 ;
-    movzx bx,byte ptr fs:[esi]
-    cmp al,byte ptr cs:[bx].char_tab
+    movzx ebx,byte ptr fs:[esi]
+    cmp al,byte ptr cs:[ebx].char_tab
     jnz find_name_next
 ;
     inc esi
@@ -216,7 +216,7 @@ find_name_fail:
 find_name_ok:
     pop edi
     LeaveSection ds:ip_cache_section
-    mov ax,fs
+    mov eax,fs
     movzx ebx,ds:ip_cache_entry_size
     clc
 
@@ -246,11 +246,11 @@ InitHostData    Proc near
     mov es:host_rtm,0
 ;
     push ds
-    push ax
-    mov ax,es
-    mov ds,ax
+    push eax
+    mov eax,es
+    mov ds,eax
     InitSection ds:host_section
-    pop ax
+    pop eax
     pop ds
     ret
 InitHostData    Endp
@@ -272,22 +272,22 @@ UpdateHost      Proc near
     push ds
     push es
     push fs
-    push ax
+    push eax
     push edx
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
 ;
     EnterSection ds:ip_cache_section
     mov bx,ds:ip_cache_list
-    xor ax,ax
+    xor eax,eax
     mov edx,es:host_addr
 
 update_host_loop:
     or bx,bx
     jz update_host_insert
 ;
-    mov fs,bx
+    mov fs,ebx
     cmp edx,fs:host_addr
     jz update_host_do
 ;
@@ -297,24 +297,24 @@ update_host_loop:
 
 update_host_do:
     push ds
-    push cx
-    push si
-    push di
+    push ecx
+    push esi
+    push edi
     mov cx,ds:ip_cache_entry_size
-    xor si,si
-    xor di,di
-    rep movs byte ptr es:[di],fs:[si]
-    mov ax,gdt_sel
-    mov ds,ax
-    mov si,fs
-    mov di,es
-    mov eax,[si]
-    xchg eax,[di]
-    mov eax,[si+4]
-    xchg eax,[di+4]
-    pop di
-    pop si
-    pop cx
+    xor esi,esi
+    xor edi,edi
+    rep movs byte ptr es:[edi],fs:[esi]
+    mov eax,gdt_sel
+    mov ds,eax
+    mov esi,fs
+    mov edi,es
+    mov eax,[esi]
+    xchg eax,[edi]
+    mov eax,[esi+4]
+    xchg eax,[edi+4]
+    pop edi
+    pop esi
+    pop ecx
     pop ds
     FreeMem
     LeaveSection ds:ip_cache_section
@@ -328,7 +328,7 @@ update_host_insert:
 
 update_host_done:
     pop edx
-    pop ax
+    pop eax
     pop fs
     pop es
     pop ds
@@ -354,23 +354,23 @@ InitHost    Proc near
     push esi
     push edi
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     mov cl,ds:ip_cache_hooks
     or cl,cl
     je init_host_done
 ;
-    mov bx,OFFSET ip_cache_hook_arr
+    mov ebx,OFFSET ip_cache_hook_arr
 
 init_host_loop:
     push ds
     push ebx
     push ecx
-    call fword ptr [bx]
+    call fword ptr [ebx]
     pop ecx
     pop ebx
     pop ds
-    add bx,8
+    add ebx,8
     dec cl
     jnz init_host_loop
 
