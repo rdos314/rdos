@@ -94,34 +94,34 @@ code    SEGMENT byte public 'CODE'
 ;
 ;       Purpose:        Get integer from text
 ;
-;       Parameters:     CX      Buffer size
+;       Parameters:     ECX      Buffer size
 ;                       ES:EDI  Buffer Data
 ;
-;       Returns:        AX      Value
-;                       CX      Returned buffer size
+;       Returns:        EAX     Value
+;                       ECX     Returned buffer size
 ;                       ES:EDI  Returned buffer data
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 GetInt  Proc near
-    push dx
+    push edx
 ;    
-    xor dx,dx
+    xor edx,edx
 
 giSpaceLoop:
-    or cx,cx
+    or ecx,ecx
     jz giOk
 ;
     mov al,es:[edi]
     cmp al,' '
     jne giLoop
 ;
-    sub cx,1
+    sub ecx,1
     inc edi
     jmp giSpaceLoop
 
 giLoop:
-    sub cx,1
+    sub ecx,1
     jz giOk
 ;
     inc edi
@@ -133,18 +133,18 @@ giLoop:
     cmp al,9
     ja giOk
 ;
-    movzx ax,al
-    push ax
-    mov ax,10
-    mul dx
-    mov dx,ax
-    pop ax                
-    add dx,ax
+    movzx eax,al
+    push eax
+    mov eax,10
+    mul edx
+    mov edx,eax
+    pop eax                
+    add edx,eax
     jmp giLoop
 
 giOk:
-    mov ax,dx
-    pop dx
+    mov eax,edx
+    pop edx
     ret
 GetInt  Endp    
         
@@ -154,11 +154,11 @@ GetInt  Endp
 ;
 ;       Purpose:        Get month from text
 ;
-;       Parameters:     CX      Buffer size
+;       Parameters:     ECX     Buffer size
 ;                       ES:EDI  Buffer Data
 ;
-;       Returns:        AX      Month
-;                       CX      Returned buffer size
+;       Returns:        EAX     Month
+;                       ECX     Returned buffer size
 ;                       ES:EDI  Returned buffer data
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -178,45 +178,45 @@ mt11 DB   'Nov', 0
 mt12 DB   'Dec', 0
 
 GetMonth  Proc near
-    push dx
-    push si
+    push edx
+    push esi
 ;
-    cmp cx,3
+    cmp ecx,3
     jae gmSizeOk
 ;
-    xor cx,cx
-    xor ax,ax
+    xor ecx,ecx
+    xor eax,eax
     jmp gmDone
 
 gmSizeOk:
-    push cx
-    mov cx,12
-    mov dx,1
-    mov si,OFFSET MonthTab
+    push ecx
+    mov ecx,12
+    mov edx,1
+    mov esi,OFFSET MonthTab
 
 gmLoop:
     mov eax,es:[edi]
-    xor eax,cs:[si]
+    xor eax,cs:[esi]
     and eax,0FFFFFFh
     jz gmFound
 ;
-    inc dx
-    add si,4
+    inc edx
+    add esi,4
     loop gmLoop
 ;    
-    xor ax,ax
-    pop cx
+    xor eax,eax
+    pop ecx
     jmp gmDone
 
 gmFound:
-    pop cx
+    pop ecx
     add edi,3
     sub ecx,3
-    mov ax,dx
+    mov eax,edx
 
 gmDone:    
-    pop si
-    pop dx
+    pop esi
+    pop edx
     ret
 GetMonth    Endp    
         
@@ -244,9 +244,9 @@ CreateEntry Proc near
     push eax
     push edx
 ;    
-    push si
-    mov ax,es
-    mov ds,ax
+    push esi
+    mov eax,es
+    mov ds,eax
     mov esi,edi
 ;
     or ecx,ecx
@@ -266,7 +266,7 @@ ceBufNext:
 
 ceAlloc:    
     mov eax,OFFSET log_msg_buf
-    add ax,cx
+    add eax,ecx
     AllocateSmallGlobalMem
     pop ax
 ;    
@@ -282,7 +282,7 @@ ceAlloc:
     mov edi,OFFSET log_msg_buf
     rep movs byte ptr es:[edi],ds:[esi]    
 ;
-    mov bx,es
+    mov ebx,es
     pop edi
     pop esi
     pop es
@@ -303,41 +303,41 @@ CreateEntry Endp
 AddEntry Proc near
     push ds
     push es
-    push ax
-    push si
+    push eax
+    push esi
 ;    
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:log_section
 ;
-    mov si,ds:log_head_entry
-    inc si
-    cmp si,LOG_BUF_COUNT
+    movzx esi,ds:log_head_entry
+    inc esi
+    cmp esi,LOG_BUF_COUNT
     jb aeHeadOk
 ;
-    xor si,si
+    xor esi,esi
 
 aeHeadOk:
     mov ds:log_head_entry,si
     inc ds:log_head_id
-    add si,si
-    add si,OFFSET log_buf_arr
-    mov ax,[si]
+    add esi,esi
+    add esi,OFFSET log_buf_arr
+    mov ax,[esi]
     or ax,ax
     jz aeEmptyOk
 ;
-    mov es,ax
+    mov es,eax
     FreeMem
 
 aeEmptyOk:
-    mov [si],bx
+    mov [esi],bx
 ;
     mov ax,ds:log_obj_list
     or ax,ax
     jz aeSignalDone
 
 aeSignalLoop:    
-    mov es,ax
+    mov es,eax
     mov ax,es:wo_list
     SignalWait
     or ax,ax
@@ -346,8 +346,8 @@ aeSignalLoop:
 aeSignalDone:
     LeaveSection ds:log_section
 ;
-    pop si
-    pop ax
+    pop esi
+    pop eax
     pop es
     pop ds    
     ret
@@ -369,7 +369,7 @@ AddEntry Endp
 add_syslog_name       DB 'Add To Syslog',0
 
 add_syslog16    Proc far
-    push bx
+    push ebx
     push ecx
     push edi
 ;
@@ -380,15 +380,15 @@ add_syslog16    Proc far
 ;
     pop edi
     pop ecx
-    pop bx        
+    pop ebx        
     retf32
 add_syslog16    Endp
 
 add_syslog32    Proc far
-    push bx
+    push ebx
     call CreateEntry
     call AddEntry
-    pop bx        
+    pop ebx        
     retf32
 add_syslog32    Endp
         
@@ -398,20 +398,20 @@ add_syslog32    Endp
 ;
 ;       Purpose:        Syslog receive callback
 ;
-;       Parameters:     CX      UDP request size
+;       Parameters:     ECX      UDP request size
 ;                       ES:EDI  UDP request data
 ;
-;       Returns:        CX      UDP reply size (or 0)
+;       Returns:        ECX      UDP reply size (or 0)
 ;                       ES:EDI  UDP reply data
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 syslog_receive  Proc far
-    push bx
-    push dx
-    push si
+    push ebx
+    push edx
+    push esi
 ;    
-    or cx,cx
+    or ecx,ecx
     jz syslog_done
 ;    
     mov dl,es:[edi]
@@ -419,7 +419,7 @@ syslog_receive  Proc far
     jne syslog_done
 ;
     call GetInt
-    or cx,cx
+    or ecx,ecx
     jz syslog_done
 ;    
     mov dl,es:[edi]
@@ -427,13 +427,13 @@ syslog_receive  Proc far
     jne syslog_done
 ;
     inc edi
-    sub cx,1
+    sub ecx,1
 ;    
     mov dx,ax
     and al,7
     shr dx,3
     mov ah,dl
-    mov si,ax
+    movzx esi,ax
 ;
     call GetMonth
     or al,al
@@ -444,7 +444,7 @@ syslog_receive  Proc far
     cmp al,'-'
     jne syslog_done
 ;
-    sub cx,1
+    sub ecx,1
     jbe syslog_done
 ;
     inc edi
@@ -453,7 +453,7 @@ syslog_receive  Proc far
     cmp al,'-'
     jne syslog_done
 ;
-    sub cx,1
+    sub ecx,1
     jbe syslog_done
 ;
     inc edi
@@ -462,7 +462,7 @@ syslog_receive  Proc far
     cmp al,'T'
     jne syslog_done
 ;
-    sub cx,1
+    sub ecx,1
     jbe syslog_done
 ;
     inc edi
@@ -471,7 +471,7 @@ syslog_receive  Proc far
     cmp al,':'
     jne syslog_done
 ;
-    sub cx,1
+    sub ecx,1
     jbe syslog_done
 ;
     inc edi
@@ -480,7 +480,7 @@ syslog_receive  Proc far
     cmp al,':'
     jne syslog_done
 ;
-    sub cx,1
+    sub ecx,1
     jbe syslog_done
 ;
     inc edi
@@ -500,7 +500,7 @@ syslog_text_date:
     cmp al,':'
     jne syslog_done
 ;
-    sub cx,1
+    sub ecx,1
     jbe syslog_done
 ;
     inc edi
@@ -511,7 +511,7 @@ syslog_text_date:
     cmp al,':'
     jne syslog_done
 ;
-    sub cx,1
+    sub ecx,1
     jbe syslog_done
 ;
     inc edi
@@ -521,14 +521,14 @@ syslog_text_date:
     GetTime
 
 syslog_msg_loop:
-    or cx,cx
+    or ecx,ecx
     jz syslog_done
 ;
     mov al,es:[edi]
     cmp al,' '
     jne syslog_msg_ok
 ;
-    sub cx,1
+    sub ecx,1
     inc edi
     jmp syslog_msg_loop
 
@@ -537,10 +537,10 @@ syslog_msg_ok:
     call AddEntry
                         
 syslog_done:
-    xor cx,cx    
-    pop si
-    pop dx
-    pop bx
+    xor ecx,ecx    
+    pop esi
+    pop edx
+    pop ebx
     retf32
 syslog_receive  Endp
     
@@ -561,16 +561,16 @@ open_syslog     PROC far
     push ds
     push es
     push eax
-    push cx
+    push ecx
 ;
-    mov cx,SIZE syslog_handle_seg
+    mov ecx,SIZE syslog_handle_seg
     AllocateHandle
     mov ds:[ebx].sl_curr_id,0
     mov [ebx].hh_sign,SYSLOG_HANDLE
     mov bx,[ebx].hh_handle
     clc
 ;
-    pop cx
+    pop ecx
     pop eax
     pop es
     pop ds
@@ -649,8 +649,8 @@ delete_handle     ENDP
 start_wait_for_syslog PROC far
     push ds
     push eax
-    push bx
-    push dx
+    push ebx
+    push edx
 ;
     mov bx,es:sw_handle
     mov ax,SYSLOG_HANDLE
@@ -660,33 +660,33 @@ start_wait_for_syslog PROC far
     mov eax,[ebx].sl_curr_id
 ;
     push fs
-    mov dx,SEG data
-    mov ds,dx
+    mov edx,SEG data
+    mov ds,edx
     EnterSection ds:log_section
 ;
     cmp eax,ds:log_head_id
     jne start_wait_ready
 ;   
-    xor dx,dx
-    mov bx,es
-    mov ax,ds:log_obj_list
+    xor edx,edx
+    mov ebx,es
+    movzx eax,ds:log_obj_list
 
 start_wait_check_loop:
-    or ax,ax
+    or eax,eax
     jz start_wait_insert
 ;
-    cmp ax,bx
+    cmp eax,ebx
     je start_wait_leave
 ;
-    mov dx,ax
-    mov fs,ax
+    mov edx,eax
+    mov fs,eax
     mov ax,fs:wo_list
     jmp start_wait_check_loop
 
 start_wait_insert:
     mov es:wo_list,0
 ;    
-    or dx,dx
+    or edx,edx
     jz start_wait_head
 ;
     mov fs:wo_list,es
@@ -704,8 +704,8 @@ start_wait_leave:
     LeaveSection ds:log_section
 
 start_wait_done:
-    pop dx
-    pop bx
+    pop edx
+    pop ebx
     pop eax
     pop ds
     retf32
@@ -726,49 +726,49 @@ stop_wait_for_syslog  PROC far
     push ds
     push fs
     push eax
-    push bx
-    push dx
+    push ebx
+    push edx
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:log_section
 ;    
-    xor dx,dx
-    mov bx,es
-    mov ax,ds:log_obj_list
+    xor edx,edx
+    mov ebx,es
+    movzx eax,ds:log_obj_list
 
 stop_wait_loop:
-    cmp ax,bx
+    cmp eax,ebx
     je stop_wait_unlink
 ;
-    or ax,ax
+    or eax,eax
     jz stop_wait_leave    
 ;
-    mov dx,ax
-    mov fs,ax
+    mov edx,eax
+    mov fs,eax
     mov ax,fs:wo_list
     jmp stop_wait_loop
 
 stop_wait_unlink:
-    or dx,dx
+    or edx,edx
     jz stop_wait_head
 ;
-    mov ax,es:wo_list
+    movzx eax,es:wo_list
     mov fs,dx
     mov fs:wo_list,ax
     jmp stop_wait_leave
 
 stop_wait_head:
-    mov ax,es:wo_list
+    movzx eax,es:wo_list
     mov ds:log_obj_list,ax
 
 stop_wait_leave:
-    xor ax,ax
-    mov fs,ax
+    xor eax,eax
+    mov fs,eax
     LeaveSection ds:log_section
 ;
-    pop dx
-    pop bx
+    pop edx
+    pop ebx
     pop eax
     pop fs
     pop ds
@@ -789,8 +789,8 @@ stop_wait_for_syslog Endp
 is_syslog_idle    PROC far
     push ds
     push eax
-    push bx
-    push dx
+    push ebx
+    push edx
 ;
     mov bx,es:sw_handle
     mov ax,SYSLOG_HANDLE
@@ -798,8 +798,8 @@ is_syslog_idle    PROC far
     jc is_idle_done
 ;
     mov eax,[ebx].sl_curr_id
-    mov dx,SEG data
-    mov ds,dx
+    mov edx,SEG data
+    mov ds,edx
     cmp eax,ds:log_head_id
     clc
     je is_idle_done
@@ -807,8 +807,8 @@ is_syslog_idle    PROC far
     stc
 
 is_idle_done:
-    pop dx
-    pop bx
+    pop edx
+    pop ebx
     pop eax
     pop ds
     retf32
@@ -829,49 +829,49 @@ clear_syslog  PROC far
     push ds
     push fs
     push eax
-    push bx
-    push dx
+    push ebx
+    push edx
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:log_section
 ;    
-    xor dx,dx
-    mov bx,es
-    mov ax,ds:log_obj_list
+    xor edx,edx
+    mov ebx,es
+    movzx eax,ds:log_obj_list
 
 clear_wait_loop:
-    cmp ax,bx
+    cmp eax,ebx
     je clear_wait_unlink
 ;
-    or ax,ax
+    or eax,eax
     jz clear_wait_leave    
 ;
-    mov dx,ax
-    mov fs,ax
-    mov ax,fs:wo_list
+    mov edx,eax
+    mov fs,eax
+    movzx eax,fs:wo_list
     jmp clear_wait_loop
 
 clear_wait_unlink:
-    or dx,dx
+    or edx,edx
     jz clear_wait_head
 ;
-    mov ax,es:wo_list
-    mov fs,dx
+    movzx eax,es:wo_list
+    mov fs,edx
     mov fs:wo_list,ax
     jmp clear_wait_leave
 
 clear_wait_head:
-    mov ax,es:wo_list
+    movzx eax,es:wo_list
     mov ds:log_obj_list,ax
 
 clear_wait_leave:
-    xor ax,ax
-    mov fs,ax
+    xor eax,eax
+    mov fs,eax
     LeaveSection ds:log_section
 ;
-    pop dx
-    pop bx
+    pop edx
+    pop ebx
     pop eax
     pop fs
     pop ds
@@ -905,13 +905,13 @@ add_wait_for_syslog   PROC far
     push eax
     push edi
 ;
-    push ax
-    mov ax,cs
-    mov es,ax
-    mov ax,SIZE syslog_wait_header - SIZE wait_obj_header
+    push eax
+    mov eax,cs
+    mov es,eax
+    mov eax,SIZE syslog_wait_header - SIZE wait_obj_header
     mov edi,OFFSET add_wait_tab
     AddWait
-    pop ax
+    pop eax
     jc add_wait_done
 ;
     mov es:sw_handle,ax
@@ -954,8 +954,8 @@ get_syslog     PROC near
 ;
     push ds
     mov edx,[ebx].sl_curr_id
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:log_section
     mov eax,ds:log_head_id
     sub eax,edx
@@ -967,15 +967,15 @@ get_syslog     PROC near
     mov eax,LOG_BUF_COUNT - 1
 
 gsIdOk:
-    mov si,ds:log_head_entry
-    inc si
-    sub si,ax
+    movzx esi,ds:log_head_entry
+    inc esi
+    sub esi,eax
     jnc gsEntryOk
 ;
-    add si,LOG_BUF_COUNT
+    add esi,LOG_BUF_COUNT
 
 gsEntryOk:    
-    add si,si
+    add esi,esi
     mov edx,eax
     mov eax,ds:log_head_id
     sub eax,edx
@@ -985,7 +985,7 @@ gsEntryOk:
     mov [ebx].sl_curr_id,eax
 ;
     dec ecx
-    mov ds,dx
+    mov ds,edx
     mov eax,ds:log_size
     cmp eax,ecx
     jae gsSizeOk
@@ -1013,7 +1013,7 @@ gsLeaveFail:
     pop ax
 
 gsFail:
-    xor si,si
+    xor esi,esi
     xor eax,eax
     xor edx,edx
     mov byte ptr es:[edi],0
@@ -1059,21 +1059,21 @@ get_syslog32    Endp
     public init_task_syslog
 
 init_task_syslog    PROC near
-    mov ax,SEG data
-    mov ds,ax
-    mov es,ax
+    mov eax,SEG data
+    mov ds,eax
+    mov es,eax
     mov ds:log_head_id,0
     mov ds:log_obj_list,0
     mov ds:log_head_entry,LOG_BUF_COUNT - 1
     mov cx,LOG_BUF_COUNT
-    mov di,OFFSET log_buf_arr
+    mov edi,OFFSET log_buf_arr
     xor ax,ax
     rep stosw
     InitSection ds:log_section
 ;
-    mov ax,cs
-    mov ds,ax
-    mov es,ax
+    mov eax,cs
+    mov ds,eax
+    mov es,eax
 ;
     mov edi,OFFSET delete_handle
     mov ax,SYSLOG_HANDLE
