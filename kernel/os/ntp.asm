@@ -102,21 +102,21 @@ sync_time_name DB 'Synchronize Time',0
 sync_time       Proc far
     push ds
     push es
-    push ax
-    push bx
-    push cx
+    push eax
+    push ebx
+    push ecx
     push edx
-    push si
+    push esi
     push edi
 ;
-    mov ax,SEG data
-    mov ds,ax
-    mov es,ax
-    mov cx,SIZE ntp_header
-    mov di,OFFSET ntp_req
+    mov eax,SEG data
+    mov ds,eax
+    mov es,eax
+    mov ecx,SIZE ntp_header
+    mov edi,OFFSET ntp_req
     xor al,al
     rep stosb
-    mov di,OFFSET ntp_req
+    mov edi,OFFSET ntp_req
     mov ds:ntp_req.ntp_flag,1Bh
     mov ds:ntp_req.ntp_strat,3
     mov ds:ntp_req.ntp_poll,100
@@ -142,11 +142,11 @@ sync_time       Proc far
     jc sync_time_done
 ;
     call GetTimestamp                                   ; t4
-    mov ebx,es:[di].ntp_transmit_timestamp+4        ; t3
+    mov ebx,es:[edi].ntp_transmit_timestamp+4        ; t3
     xchg bl,bh
     ror ebx,16
     xchg bl,bh
-    mov ecx,es:[di].ntp_transmit_timestamp
+    mov ecx,es:[edi].ntp_transmit_timestamp
     xchg cl,ch
     ror ecx,16
     xchg cl,ch
@@ -163,11 +163,11 @@ sync_time       Proc far
     xchg cl,ch
     ror ecx,16
     xchg cl,ch      
-    mov eax,es:[di].ntp_receive_timestamp+4         ; t2
+    mov eax,es:[edi].ntp_receive_timestamp+4         ; t2
     xchg al,ah
     ror eax,16
     xchg al,ah
-    mov edx,es:[di].ntp_receive_timestamp
+    mov edx,es:[edi].ntp_receive_timestamp
     xchg dl,dh
     ror edx,16
     xchg dl,dh
@@ -205,11 +205,11 @@ sync_diff_found:
     clc
 sync_time_done:
     pop edi
-    pop si
+    pop esi
     pop edx
-    pop cx
-    pop bx
-    pop ax
+    pop ecx
+    pop ebx
+    pop eax
     pop es
     pop ds
     retf32
@@ -232,20 +232,20 @@ ntp_name    DB 'NTP', 0
 define_ntp_server       Proc far
     push ds
     push es
-    push ax
+    push eax
     push edx
-    push di
+    push edi
 ;
-    mov edx,es:[di]
+    mov edx,es:[edi]
 ;
-    mov ax,cs
-    mov es,ax
-    mov di,OFFSET ntp_name
+    mov eax,cs
+    mov es,eax
+    mov edi,OFFSET ntp_name
     call WriteIpEnv
 ;
-    pop di
+    pop edi
     pop edx
-    pop ax
+    pop eax
     pop es
     pop ds
     retf32
@@ -264,9 +264,9 @@ define_ntp_server       Endp
     public init_task_ntp
 
 init_task_ntp    PROC near
-    mov ax,cs
-    mov ds,ax
-    mov es,ax
+    mov eax,cs
+    mov ds,eax
+    mov es,eax
 ;
     mov esi,OFFSET sync_time
     mov edi,OFFSET sync_time_name
