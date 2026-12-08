@@ -227,7 +227,6 @@ find_name_done:
     ret
 FindHostByName  Endp
 
-        
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
 ;       Name:           InitHostData
@@ -254,7 +253,6 @@ InitHostData    Proc near
     pop ds
     ret
 InitHostData    Endp
-
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
@@ -334,7 +332,6 @@ update_host_done:
     pop ds
     ret
 UpdateHost      Endp
-
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
@@ -383,7 +380,6 @@ init_host_done:
     pop ds
     ret
 InitHost    Endp
-
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
@@ -391,7 +387,7 @@ InitHost    Endp
 ;
 ;       Purpose:        Get host name size
 ;
-;       Parameters:         ES:EDI      Host name
+;       Parameters:     ES:EDI      Host name
 ;
 ;       Returns:        ECX              Size of host name (0 if invalid)
 ;
@@ -400,28 +396,28 @@ InitHost    Endp
     public GetHostNameSize
 
 GetHostNameSize Proc near
-    push ax
-    push bx
+    push eax
+    push ebx
     push edi
 ;
     xor ecx,ecx
 
 get_name_size_loop:
-    movzx bx,es:[edi]
+    movzx ebx,es:[edi]
     or bl,bl
     jz get_name_size_ok     
 ;
-    mov al,byte ptr cs:[bx].char_tab
+    mov al,byte ptr cs:[ebx].char_tab
     or al,al
     jz get_name_size_fail
 ;
-    inc cx
+    inc ecx
     inc edi
     jmp get_name_size_loop
 
 get_name_size_fail:
     stc
-    xor cx,cx
+    xor ecx,ecx
     jmp get_name_size_done
 
 get_name_size_ok:
@@ -429,19 +425,18 @@ get_name_size_ok:
 
 get_name_size_done:
     pop edi
-    pop bx
-    pop ax
+    pop ebx
+    pop eax
     ret
 GetHostNameSize Endp
 
-        
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
 ;       Name:           DefineHostByAddress
 ;
 ;       Purpose:        Define host by address
 ;
-;       Parameters:         EDX         IP address
+;       Parameters:     EDX         IP address
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -451,22 +446,22 @@ DefineHostByAddress     Proc near
     push ds
     push es
     push eax
-    push di
+    push edi
 ;
     push ds
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     movzx eax,ds:ip_cache_entry_size
-    mov di,ax
-    inc ax
+    mov edi,eax
+    inc eax
     pop ds
     AllocateSmallGlobalMem
     call InitHostData
-    mov byte ptr es:[di],0
+    mov byte ptr es:[edi],0
     call InitHost
     call UpdateHost
 ;
-    pop di
+    pop edi
     pop eax
     pop es
     pop ds
@@ -480,7 +475,7 @@ DefineHostByAddress     Endp
 ;
 ;       Purpose:        Define host by name
 ;
-;       Parameters:         EDX         IP address
+;       Parameters:     EDX         IP address
 ;                       ES:EDI  Host name
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -491,25 +486,24 @@ DefineHostByName    Proc near
     push ds
     push es
     push eax
-    push cx
+    push ecx
     push esi
-    push di
+    push edi
 ;
     call GetHostNameSize
     jc define_name_done
 ;
-    mov ax,es
-    mov fs,ax
+    mov eax,es
+    mov fs,eax
     mov esi,edi
     push ds
-    mov ax,SEG data
-    mov ds,ax
-    mov ax,ds:ip_cache_entry_size
-    mov di,ax
+    mov eax,SEG data
+    mov ds,eax
+    movzx eax,ds:ip_cache_entry_size
+    mov edi,eax
     pop ds
-    add ax,cx
-    inc ax
-    movzx eax,ax
+    add eax,ecx
+    inc eax
     AllocateSmallGlobalMem
     call InitHostData
 
@@ -525,9 +519,9 @@ define_name_copy_loop:
     clc
 
 define_name_done:
-    pop di
+    pop edi
     pop esi
-    pop cx
+    pop ecx
     pop eax
     pop es
     pop ds
@@ -549,21 +543,20 @@ hook_ip_cache_name      DB 'Hook IP Cache', 0
 
 hook_ip_cache   Proc far
     push ds
-    push ax
-    push bx
-    mov ax,SEG data
-    mov ds,ax
+    push eax
+    push ebx
+    mov eax,SEG data
+    mov ds,eax
     mov al,ds:ip_cache_hooks
-    mov bl,al
-    xor bh,bh
-    shl bx,3
-    add bx,OFFSET ip_cache_hook_arr
-    mov [bx],edi
-    mov [bx+4],es
+    movzx ebx,al
+    shl ebx,3
+    add ebx,OFFSET ip_cache_hook_arr
+    mov [ebx],edi
+    mov [ebx+4],es
     inc al
     mov ds:ip_cache_hooks,al
-    pop bx
-    pop ax
+    pop ebx
+    pop eax
     pop ds
     retf32
 hook_ip_cache   Endp
@@ -585,9 +578,9 @@ allocate_ip_cache_mem_name      DB 'Allocate IP Cache Memory', 0
 
 allocate_ip_cache_mem   Proc far
     push ds
-    mov bx,SEG data
-    mov ds,bx
-    mov bx,ds:ip_cache_entry_size
+    mov ebx,SEG data
+    mov ds,ebx
+    movzx ebx,ds:ip_cache_entry_size
     add ds:ip_cache_entry_size,ax
     pop ds
     retf32
@@ -617,8 +610,8 @@ lookup_ip_cache Proc far
     call FindHostByAddress
 
 lookup_ok:
-    mov es,ax
-    movzx edi,bx
+    mov es,eax
+    mov edi,ebx
     retf32
 lookup_ip_cache Endp
 
@@ -721,8 +714,8 @@ LocalHost   DB 'LocalHost', 0
 LocalIp     DB 127,0,0,0
 
 init_task_cache PROC near
-    mov ax,cs
-    mov es,ax
+    mov eax,cs
+    mov es,eax
     mov edi,OFFSET LocalHost
     mov edx,dword ptr cs:LocalIp
     call DefineHostByName
@@ -741,9 +734,9 @@ init_task_cache Endp
     public init_cache
 
 init_cache      PROC near
-    mov ax,cs
-    mov ds,ax
-    mov es,ax
+    mov eax,cs
+    mov ds,eax
+    mov es,eax
 ;
     mov esi,OFFSET hook_ip_cache
     mov edi,OFFSET hook_ip_cache_name
@@ -775,8 +768,8 @@ init_cache      PROC near
     mov ax,update_round_trip_time_nr
     RegisterOsGate
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     mov ds:ip_cache_list,0
     mov ds:ip_cache_hooks,0
     mov ds:ip_cache_entry_size, SIZE host_entry
