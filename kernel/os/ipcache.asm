@@ -777,6 +777,74 @@ init_cache      PROC near
     ret
 init_cache      ENDP
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;       Name:           CacheFindIpByName
+;
+;       Purpose:        C interface: find IP address of cached host
+;
+;       Parameters:     ES:EDI      Host name
+;
+;       Returns:        EAX         IP address, 0 if not cached
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+    public CacheFindIpByName_
+
+CacheFindIpByName_      Proc near
+    push ds
+    push ebx
+;
+    call FindHostByName
+    jc cfibn_fail
+;
+    mov ds,eax
+    mov eax,ds:host_addr
+    jmp cfibn_done
+
+cfibn_fail:
+    xor eax,eax
+
+cfibn_done:
+    pop ebx
+    pop ds
+    ret
+CacheFindIpByName_      Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;       Name:           CacheFindNameByIp
+;
+;       Purpose:        C interface: find name of cached host
+;
+;       Parameters:     EDX         IP address
+;
+;       Returns:        DX:EAX      Host name, 0:0 if not cached
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+    public CacheFindNameByIp_
+
+CacheFindNameByIp_      Proc near
+    push ebx
+;
+    call FindHostByAddress
+    jc cfnbi_fail
+;
+    movzx edx,ax
+    mov eax,ebx
+    jmp cfnbi_done
+
+cfnbi_fail:
+    xor eax,eax
+    xor edx,edx
+
+cfnbi_done:
+    pop ebx
+    ret
+CacheFindNameByIp_      Endp
+
+
 _TEXT    ENDS
 
     END

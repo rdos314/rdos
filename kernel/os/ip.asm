@@ -42,7 +42,7 @@ INCLUDE udp.inc
 
     extrn init_task_dhcp:near
     extrn init_task_cache:near
-    extrn init_task_dns:near
+    extrn InitTaskDns:far
     extrn init_task_icmp:near
     extrn init_task_udp:near
     extrn init_task_ntp:near
@@ -2572,7 +2572,7 @@ iMaskDone:
     AddDhcpOption
 ;
     call init_task_cache
-    call init_task_dns
+    call InitTaskDns
     call init_task_icmp
     call init_task_udp
     call init_task_ntp
