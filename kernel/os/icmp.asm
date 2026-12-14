@@ -235,22 +235,22 @@ ReceiveDiscard  Proc near
 ReceiveDiscard  Endp
 
 ReceiveTab:
-rt00 DW OFFSET ReceiveEchoReply
-rt01 DW OFFSET ReceiveDiscard
-rt02 DW OFFSET ReceiveDiscard
-rt03 DW OFFSET ReceiveUnreachable
-rt04 DW OFFSET ReceiveDiscard
-rt05 DW OFFSET ReceiveDiscard
-rt06 DW OFFSET ReceiveDiscard
-rt07 DW OFFSET ReceiveDiscard
-rt08 DW OFFSET ReceiveEchoReq
-rt09 DW OFFSET ReceiveDiscard
-rt0A DW OFFSET ReceiveDiscard
-rt0B DW OFFSET ReceiveDiscard
-rt0C DW OFFSET ReceiveDiscard
-rt0D DW OFFSET ReceiveDiscard
-rt0E DW OFFSET ReceiveDiscard
-rt0F DW OFFSET ReceiveDiscard
+rt00 DD OFFSET ReceiveEchoReply
+rt01 DD OFFSET ReceiveDiscard
+rt02 DD OFFSET ReceiveDiscard
+rt03 DD OFFSET ReceiveUnreachable
+rt04 DD OFFSET ReceiveDiscard
+rt05 DD OFFSET ReceiveDiscard
+rt06 DD OFFSET ReceiveDiscard
+rt07 DD OFFSET ReceiveDiscard
+rt08 DD OFFSET ReceiveEchoReq
+rt09 DD OFFSET ReceiveDiscard
+rt0A DD OFFSET ReceiveDiscard
+rt0B DD OFFSET ReceiveDiscard
+rt0C DD OFFSET ReceiveDiscard
+rt0D DD OFFSET ReceiveDiscard
+rt0E DD OFFSET ReceiveDiscard
+rt0F DD OFFSET ReceiveDiscard
 
 Receive Proc far
     push eax
@@ -264,15 +264,15 @@ Receive Proc far
 ;
     movzx ebx,es:[edi].icmp_type
     cmp bl,16
-    ja receive_done
+    jae receive_done
 ;
-    shl ebx,1
-    call word ptr cs:[ebx].ReceiveTab
+    shl ebx,2
+    call dword ptr cs:[ebx].ReceiveTab
 
 receive_done:
     pop ebx
     pop eax
-    retf32
+    ret
 Receive Endp
 
         
@@ -296,7 +296,7 @@ PingTimeout     Proc far
     mov ds,ebx
     mov bx,ds:ping_thread
     Signal
-    retf32
+    ret
 PingTimeout     Endp
 
 PingOptions DB 0
@@ -404,7 +404,7 @@ ping_done:
     pop eax
     pop es
     pop ds
-    retf32
+    ret
 ping_node       Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

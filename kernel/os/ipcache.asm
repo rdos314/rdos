@@ -298,7 +298,7 @@ update_host_do:
     push ecx
     push esi
     push edi
-    mov cx,ds:ip_cache_entry_size
+    movzx ecx,ds:ip_cache_entry_size
     xor esi,esi
     xor edi,edi
     rep movs byte ptr es:[edi],fs:[esi]
@@ -558,7 +558,7 @@ hook_ip_cache   Proc far
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 hook_ip_cache   Endp
 
         
@@ -583,7 +583,7 @@ allocate_ip_cache_mem   Proc far
     movzx ebx,ds:ip_cache_entry_size
     add ds:ip_cache_entry_size,ax
     pop ds
-    retf32
+    ret
 allocate_ip_cache_mem   Endp
 
         
@@ -612,7 +612,7 @@ lookup_ip_cache Proc far
 lookup_ok:
     mov es,eax
     mov edi,ebx
-    retf32
+    ret
 lookup_ip_cache Endp
 
         
@@ -632,7 +632,7 @@ get_host_timeout_name   DB 'Get Host Timeout',0
 
 get_host_timeout    Proc far
     mov eax,ds:host_rto
-    retf32
+    ret
 get_host_timeout    Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -696,7 +696,7 @@ update_rto_small:
 ;
     pop edx
     pop eax
-    retf32
+    ret
 update_round_trip_time  Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

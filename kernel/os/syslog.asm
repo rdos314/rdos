@@ -268,7 +268,7 @@ ceAlloc:
     mov eax,OFFSET log_msg_buf
     add eax,ecx
     AllocateSmallGlobalMem
-    pop ax
+    pop eax
 ;    
     mov es:log_facility,ah
     mov es:log_severity,al
@@ -381,7 +381,7 @@ add_syslog16    Proc far
     pop edi
     pop ecx
     pop ebx        
-    retf32
+    ret
 add_syslog16    Endp
 
 add_syslog32    Proc far
@@ -389,7 +389,7 @@ add_syslog32    Proc far
     call CreateEntry
     call AddEntry
     pop ebx        
-    retf32
+    ret
 add_syslog32    Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -541,7 +541,7 @@ syslog_done:
     pop esi
     pop edx
     pop ebx
-    retf32
+    ret
 syslog_receive  Endp
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -574,7 +574,7 @@ open_syslog     PROC far
     pop eax
     pop es
     pop ds
-    retf32
+    ret
 open_syslog     ENDP
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -604,7 +604,7 @@ close_syslog     PROC far
 csDone:
     pop ebx
     pop ds
-    retf32
+    ret
 close_syslog     ENDP
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -632,7 +632,7 @@ delete_handle     PROC far
 dsDone:
     pop ebx
     pop ds
-    retf32
+    ret
 delete_handle     ENDP
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -708,7 +708,7 @@ start_wait_done:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 start_wait_for_syslog Endp
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -772,7 +772,7 @@ stop_wait_leave:
     pop eax
     pop fs
     pop ds
-    retf32
+    ret
 stop_wait_for_syslog Endp
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -811,7 +811,7 @@ is_idle_done:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 is_syslog_idle Endp
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -875,7 +875,7 @@ clear_wait_leave:
     pop eax
     pop fs
     pop ds
-    retf32
+    ret
 clear_syslog Endp
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -921,7 +921,7 @@ add_wait_done:
     pop eax
     pop es
     pop ds
-    retf32
+    ret
 add_wait_for_syslog   ENDP
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -980,7 +980,7 @@ gsEntryOk:
     mov eax,ds:log_head_id
     sub eax,edx
     inc eax
-    mov dx,ds:[si].log_buf_arr
+    mov dx,ds:[esi].log_buf_arr
     pop ds
     mov [ebx].sl_curr_id,eax
 ;
@@ -999,18 +999,18 @@ gsSizeOk:
 ;    
     mov al,ds:log_severity
     mov ah,ds:log_facility
-    mov si,ax
+    movzx esi,ax
     mov eax,ds:log_time
     mov edx,ds:log_time+4        
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov ebx,SEG data             ; keep EAX (log time)
+    mov ds,ebx
     LeaveSection ds:log_section
     jmp gsDone
 
 gsLeaveFail:
     LeaveSection ds:log_section
-    pop ax
+    pop eax
 
 gsFail:
     xor esi,esi
@@ -1039,12 +1039,12 @@ get_syslog16    Proc far
     pop edi
     pop esi
     pop ecx 
-    retf32
+    ret
 get_syslog16    Endp 
 
 get_syslog32    Proc far
     call get_syslog
-    retf32
+    ret
 get_syslog32    Endp
   
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1065,7 +1065,7 @@ init_task_syslog    PROC near
     mov ds:log_head_id,0
     mov ds:log_obj_list,0
     mov ds:log_head_entry,LOG_BUF_COUNT - 1
-    mov cx,LOG_BUF_COUNT
+    mov ecx,LOG_BUF_COUNT
     mov edi,OFFSET log_buf_arr
     xor ax,ax
     rep stosw

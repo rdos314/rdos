@@ -443,12 +443,12 @@ name_to_ip16    Proc far
     movzx edi,di
     call name_to_ip
     pop edi
-    retf32
+    ret
 name_to_ip16    Endp
 
 name_to_ip32    Proc far
     call name_to_ip
-    retf32
+    ret
 name_to_ip32    Endp
 
         
@@ -467,8 +467,8 @@ name_to_ip32    Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 DecodeNodeRequest       Proc near
-    push ax
-    push cx
+    push eax
+    push ecx
 ;
     mov ax,es:[edi].dns_id
     cmp ax,fs:dns_id
@@ -699,7 +699,7 @@ get_dns Proc far
     mov edx,ds:dns2
 ;    
     pop ds
-    retf32
+    ret
 get_dns Endp
 
         
@@ -888,12 +888,12 @@ ip_to_name16    Proc far
     call ip_to_name
     pop edi
     pop ecx
-    retf32
+    ret
 ip_to_name16    Endp
 
 ip_to_name32    Proc far
     call ip_to_name
-    retf32
+    ret
 ip_to_name32    Endp
 
         
@@ -960,7 +960,7 @@ define_dns_done:
     pop ecx
     pop eax
     pop ds
-    retf32
+    ret
 define_dns      Endp
 
 

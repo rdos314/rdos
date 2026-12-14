@@ -212,7 +212,7 @@ sync_time_done:
     pop eax
     pop es
     pop ds
-    retf32
+    ret
 sync_time       Endp
 
         
@@ -248,7 +248,7 @@ define_ntp_server       Proc far
     pop eax
     pop es
     pop ds
-    retf32
+    ret
 define_ntp_server       Endp
 
 

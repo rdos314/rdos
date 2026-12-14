@@ -319,7 +319,7 @@ get_ppp_ip      Proc far
     mov edx,ds:my_ip
     clc
     pop ds
-    retf32
+    ret
 get_ppp_ip      Endp
 
 
@@ -340,7 +340,7 @@ get_ppp_dns_name    DB 'Get PPP DNS IP',0
 get_ppp_dns     Proc far
     xor eax,eax
     xor edx,edx
-    retf32
+    ret
 get_ppp_dns     Endp
 
         
@@ -389,7 +389,7 @@ hook_ip Proc far
     pop eax
     pop es
     pop ds
-    retf32
+    ret
 hook_ip Endp
 
         
@@ -413,7 +413,7 @@ get_ip_address  Proc far
     mov edx,ds:my_ip
 ;
     pop ds
-    retf32
+    ret
 get_ip_address  Endp
 
         
@@ -437,7 +437,7 @@ get_gateway     Proc far
     mov edx,ds:gateway
 ;
     pop ds
-    retf32
+    ret
 get_gateway     Endp
 
         
@@ -461,7 +461,7 @@ get_ip_mask     Proc far
     mov edx,ds:ip_mask
 ;
     pop ds
-    retf32
+    ret
 get_ip_mask     Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -699,7 +699,7 @@ create_header_done:
     pop eax
     pop fs
     pop ds  
-    retf32
+    ret
 create_ip_header    Endp
 
         
@@ -773,10 +773,8 @@ send_gateway:
 send_self:
     xor eax,eax
     mov ds,ax
-    mov ax,cs
-    push eax
-    xor ax,ax
-    push ax
+    mov eax,cs
+    push eax                    ; far frame: CS, then EIP from near call
     call near ptr Receive
 ;
     xor eax,eax
@@ -827,7 +825,7 @@ send_done:
     pop eax
     pop fs
     pop ds
-    retf32
+    ret
 send_ip_data    Endp
 
         
@@ -966,7 +964,7 @@ create_broad_done:
     pop ecx
     pop ebx
     pop eax
-    retf32
+    ret
 create_broadcast_ip     Endp
 
         
@@ -990,15 +988,15 @@ create_broadcast_ip     Endp
 
 CreateUnboundIp     Proc near
     push eax
-    push bx
+    push ebx
     push ecx
     push esi
     push ebp
 ;
     push ds
-    push ax
-    push cx
-    mov cx,SIZE ip_header
+    push eax
+    push ecx
+    mov ecx,SIZE ip_header
     push esi
 
 create_unb_broad_opt_loop:
@@ -1007,64 +1005,64 @@ create_unb_broad_opt_loop:
     jz create_unb_broad_alloc
 ;
     inc esi
-    inc cx
+    inc ecx
     cmp al,1
     jz create_unb_broad_opt_loop
 ;
     movzx eax,byte ptr [esi]
     dec al
-    add cx,ax
+    add ecx,eax
     add esi,eax
     jmp create_unb_broad_opt_loop
 
-create_unb_broad_alloc:     
+create_unb_broad_alloc:
     pop esi
-    mov bx,cx
-    dec cx
-    and cx,NOT 3
-    add cx,4
-    movzx eax,cx
-    pop cx
-    add ax,cx
+    mov ebx,ecx
+    dec ecx
+    and ecx,NOT 3
+    add ecx,4
+    mov eax,ecx
+    pop ecx
+    add eax,ecx
 ;
-    push ax
-    push bx
-    mov cx,ax
-    mov bx,SEG data
-    mov ds,bx
+    push eax
+    push ebx
+    mov ecx,eax
+    mov ebx,SEG data
+    mov ds,ebx
     mov bx,ds:ip_handle
     GetBroadcastBuffer
-    pop ax
-    pop cx
-    pop dx
+    pop eax
+    pop ecx
+    pop edx
     pop ds
     jc create_unb_broad_fail
 
 create_unb_broad_fill:
-    mov bp,di
+    mov ebp,edi
     mov es:[0],di
     dec ax
     shr ax,2
     inc ax
     or al,40h
-    mov es:[di].ip_hdr_ver,al
-    mov es:[di].ip_tos,0
+    mov es:[edi].ip_hdr_ver,al
+    mov es:[edi].ip_tos,0
     xchg cl,ch
-    mov es:[di].ip_size,cx
-    mov es:[di].ip_frags,40h
-    mov es:[di].ip_ttl,dh
-    mov es:[di].ip_proto,dl
-    mov es:[di].ip_checksum,0
+    mov es:[edi].ip_size,cx
+    mov es:[edi].ip_frags,40h
+    mov es:[edi].ip_ttl,dh
+    mov es:[edi].ip_proto,dl
+    mov es:[edi].ip_checksum,0
 ;
     push ds
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     mov ax,ds:curr_id
     inc ds:curr_id
     xchg al,ah
-    mov es:[di].ip_id,ax
-    mov es:[di].ip_source,0
-    mov es:[di].ip_dest,-1
+    mov es:[edi].ip_id,ax
+    mov es:[edi].ip_source,0
+    mov es:[edi].ip_dest,-1
     pop ds
 ;
     add edi,SIZE ip_header
@@ -1083,21 +1081,21 @@ create_unb_broad_copy_opt:
     jmp create_unb_broad_copy_opt
 
 create_unb_broad_pad:
-    mov si,di
-    sub si,bp
+    mov esi,edi
+    sub esi,ebp
     xor al,al
 
 create_unb_broad_pad_loop:
-    test si,3
+    test esi,3
     jz create_unb_broad_ok
 ;
     stos byte ptr es:[edi]
-    inc si
-    jmp create_unb_broad_pad_loop           
+    inc esi
+    jmp create_unb_broad_pad_loop
 
 create_unb_broad_fail:
-    xor ax,ax
-    mov es,ax
+    xor eax,eax
+    mov es,eax
     xor edi,edi
     stc
     jmp create_unb_broad_done
@@ -1109,7 +1107,7 @@ create_unb_broad_done:
     pop ebp
     pop esi
     pop ecx
-    pop bx
+    pop ebx
     pop eax
     ret
 CreateUnboundIp     Endp
@@ -1131,29 +1129,29 @@ send_broadcast_ip_name  DB 'Send Broadcast IP',0
 send_broadcast_ip       Proc far
     push ds
     push eax
-    push bx
+    push ebx
     push ecx
     push edi
 ;
-    mov ax,es
-    mov ds,ax
-    mov di,ds:[0]
+    mov eax,es
+    mov ds,eax
+    movzx edi,word ptr ds:[0]
     call CalcHeaderChecksum
 ;
-    movzx ecx,ds:[di].ip_size
+    movzx ecx,ds:[edi].ip_size
     xchg cl,ch
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     mov bx,ds:ip_handle
     SendBroadcast
 ;
     pop edi
     pop ecx
-    pop bx
+    pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 send_broadcast_ip       Endp
 
         
@@ -1178,15 +1176,15 @@ create_driver_ip_name    DB 'Create Driver IP',0
 
 create_driver_ip     Proc far
     push eax
-    push bx
+    push ebx
     push ecx
     push esi
     push ebp
 ;
     push ds
-    push ax
-    push cx
-    mov cx,SIZE ip_header
+    push eax
+    push ecx
+    mov ecx,SIZE ip_header
     push esi
 
 create_driver_opt_loop:
@@ -1194,66 +1192,69 @@ create_driver_opt_loop:
     or al,al
     jz create_driver_alloc
     inc esi
-    inc cx
+    inc ecx
     cmp al,1
     jz create_driver_opt_loop
 ;
     movzx eax,byte ptr [esi]
     dec al
-    add cx,ax
+    add ecx,eax
     add esi,eax
     jmp create_driver_opt_loop
 
-create_driver_alloc:     
+create_driver_alloc:
     pop esi
-    mov bx,cx
-    dec cx
-    and cx,NOT 3
-    add cx,4
-    movzx eax,cx
-    pop cx
-    add ax,cx
+    mov ebx,ecx
+    dec ecx
+    and ecx,NOT 3
+    add ecx,4
+    mov eax,ecx
+    pop ecx
+    add eax,ecx
 ;
-    push ax
-    push bx
-    mov cx,ax
-    mov bx,SEG data
-    mov ds,bx
+    push eax
+    push ebx
+    mov ecx,eax
+    mov ebx,SEG data
+    mov ds,ebx
     mov bx,ds:ip_handle
     GetNetDriverBuffer
-    mov es:[di].ip_dest,edx
+    jc create_driver_no_buf
 ;
-    pop ax
-    pop cx
-    pop dx
+    mov es:[edi].ip_dest,edx
+
+create_driver_no_buf:
+    pop eax
+    pop ecx
+    pop edx
     pop ds
     jc create_driver_fail
 
 create_driver_fill:
-    mov bp,di
+    mov ebp,edi
     mov es:[0],di
     dec ax
     shr ax,2
     inc ax
     or al,40h
-    mov es:[di].ip_hdr_ver,al
-    mov es:[di].ip_tos,0
+    mov es:[edi].ip_hdr_ver,al
+    mov es:[edi].ip_tos,0
     xchg cl,ch
-    mov es:[di].ip_size,cx
-    mov es:[di].ip_frags,40h
-    mov es:[di].ip_ttl,dh
-    mov es:[di].ip_proto,dl
-    mov es:[di].ip_checksum,0
+    mov es:[edi].ip_size,cx
+    mov es:[edi].ip_frags,40h
+    mov es:[edi].ip_ttl,dh
+    mov es:[edi].ip_proto,dl
+    mov es:[edi].ip_checksum,0
 ;
     push ds
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     mov ax,ds:curr_id
     inc ds:curr_id
     xchg al,ah
-    mov es:[di].ip_id,ax
+    mov es:[edi].ip_id,ax
     mov eax,ds:bc_ip
-    mov es:[di].ip_source,eax
+    mov es:[edi].ip_source,eax
     pop ds
 ;
     add edi,SIZE ip_header
@@ -1270,20 +1271,20 @@ create_driver_copy_opt:
     jmp create_driver_copy_opt
 
 create_driver_pad:
-    mov si,di
-    sub si,bp
+    mov esi,edi
+    sub esi,ebp
     xor al,al
-    
+
 create_driver_pad_loop:
-    test si,3
+    test esi,3
     jz create_driver_ok
     stos byte ptr es:[edi]
-    inc si
-    jmp create_driver_pad_loop           
+    inc esi
+    jmp create_driver_pad_loop
 
 create_driver_fail:
-    xor ax,ax
-    mov es,ax
+    xor eax,eax
+    mov es,eax
     xor edi,edi
     stc
     jmp create_driver_done
@@ -1295,9 +1296,9 @@ create_driver_done:
     pop ebp
     pop esi
     pop ecx
-    pop bx
+    pop ebx
     pop eax
-    retf32
+    ret
 create_driver_ip     Endp
 
         
@@ -1318,21 +1319,21 @@ send_driver_ip_name  DB 'Send Driver IP',0
 send_driver_ip       Proc far
     push ds
     push eax
-    push bx
+    push ebx
     push ecx
     push edi
 ;
     push ds
-    mov ax,es
-    mov ds,ax
-    mov di,ds:[0]
+    mov eax,es
+    mov ds,eax
+    movzx edi,word ptr ds:[0]
     call CalcHeaderChecksum
 ;
-    movzx ecx,ds:[di].ip_size
+    movzx ecx,ds:[edi].ip_size
     xchg cl,ch
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     mov bx,ds:ip_handle
 ;
     pop ds
@@ -1340,10 +1341,10 @@ send_driver_ip       Proc far
 ;
     pop edi
     pop ecx
-    pop bx
+    pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 send_driver_ip       Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1367,31 +1368,34 @@ receive Proc far
     push fs
     push gs
     push eax
-    push bx
+    push ebx
     push ecx
     push esi
-    push bp
+    push ebp
 ;
-    mov ax,fs
-    mov gs,ax
-;    
-    mov bp,di
-    mov ax,es:[di].ip_size
+    movzx ecx,cx
+    movzx edi,di
+;
+    mov eax,fs
+    mov gs,eax
+;
+    mov ebp,edi
+    mov ax,es:[edi].ip_size
     xchg al,ah
     cmp ax,cx
     ja receive_done
 ;
-    movzx cx,es:[di].ip_hdr_ver
+    movzx ecx,es:[edi].ip_hdr_ver
     and cl,0Fh
     cmp cl,5
     jc receive_done
 ;
     shl cl,1
     xor bx,bx
-    mov si,di
+    mov esi,edi
     clc
 receive_checksum_loop:
-    lods word ptr es:[si]
+    lods word ptr es:[esi]
     adc bx,ax
     loop receive_checksum_loop
     adc bx,0
@@ -1401,18 +1405,18 @@ receive_checksum_loop:
     jnz receive_done
 
 receive_check_ok:
-    mov ax,SEG data
-    mov ds,ax
-    mov eax,es:[di].ip_source
+    mov eax,SEG data
+    mov ds,eax
+    mov eax,es:[edi].ip_source
     cmp al,127
     je receive_dhcp_done
-;    
+;
     or eax,eax
     jz receive_net_add_ok
-;    
+;
     mov bx,ds:ip_handle
     push edi
-    lea edi,[di].ip_source
+    lea edi,[edi].ip_source
     AddNetSourceAddress
     pop edi
 
@@ -1420,30 +1424,30 @@ receive_net_add_ok:
     call IsDhcpDone
     jnc receive_dhcp_done
 ;
-    mov al,es:[di].ip_proto
+    mov al,es:[edi].ip_proto
     cmp al,17
     jne receive_done
 ;
-    mov al,es:[di].ip_hdr_ver
+    mov al,es:[edi].ip_hdr_ver
     and al,0Fh
     shl al,2
-    xor ah,ah
-    mov si,di
-    add si,ax       
+    movzx eax,al
+    mov esi,edi
+    add esi,eax
 ;
-    mov ax,es:[si].udp_source
+    mov ax,es:[esi].udp_source
     xchg al,ah
     cmp ax,67
     jne receive_done
 ;
-    mov ax,es:[si].udp_dest
+    mov ax,es:[esi].udp_dest
     xchg al,ah
     cmp ax,68
     jne receive_done
     jmp receive_this_node
 
 receive_dhcp_done:
-    mov eax,es:[di].ip_dest
+    mov eax,es:[edi].ip_dest
     rol eax,8
     cmp al,-1
     je receive_this_node
@@ -1468,56 +1472,56 @@ receive_dhcp_done:
     cmp eax,edx
     pop edx
     je receive_this_node
-;   
+;
     rol eax,8
     cmp al,255
     je receive_done
 ;
     push es
-    push gs    
-    push di
-;    
-    mov ax,es
-    mov gs,ax
-    mov si,di
-    mov cx,gs:[si].ip_size
+    push gs
+    push edi
+;
+    mov eax,es
+    mov gs,eax
+    mov esi,edi
+    movzx ecx,gs:[esi].ip_size
     xchg cl,ch
-    sub cx,SIZE ip_header
+    sub ecx,SIZE ip_header
 ;
     mov edx,ds:reroute_src
     or edx,edx
     jz receive_not_reroute
 ;
-    cmp edx,gs:[si].ip_dest
+    cmp edx,gs:[esi].ip_dest
     jnz receive_test_src_reroute
 ;
-    mov al,gs:[si].ip_proto
+    mov al,gs:[esi].ip_proto
     cmp al,17
     jnz receive_not_reroute
 ;
-    mov edx,gs:[si].ip_source
+    mov edx,gs:[esi].ip_source
     mov ds:reroute_ip,edx
 ;
     mov edx,ds:reroute_dst
-    mov gs:[si].ip_dest,edx
+    mov gs:[esi].ip_dest,edx
 ;
     push ds
-    push di
+    push edi
 ;
-    mov di,gs
-    mov ds,di
-    mov di,si
+    mov edi,gs
+    mov ds,edi
+    mov edi,esi
     call CalcHeaderCheckSum
 ;
-    mov di,si
-    mov al,ds:[di].ip_hdr_ver
+    mov edi,esi
+    mov al,ds:[edi].ip_hdr_ver
     and al,0Fh
     shl al,2
     xor ah,ah
-    add di,SIZE ip_header
+    add edi,SIZE ip_header
     call CalcUdpCheckSum
 ;
-    pop di
+    pop edi
     pop ds
     jmp receive_not_reroute
 
@@ -1526,116 +1530,115 @@ receive_test_src_reroute:
     or edx,edx
     jz receive_not_reroute
 ;
-    cmp edx,gs:[si].ip_dest
+    cmp edx,gs:[esi].ip_dest
     jnz receive_not_reroute
 ;
     mov edx,ds:reroute_dst
-    cmp edx,gs:[si].ip_source
+    cmp edx,gs:[esi].ip_source
     jnz receive_not_reroute
 ;
-    mov al,gs:[si].ip_proto
+    mov al,gs:[esi].ip_proto
     cmp al,17
     jnz receive_not_reroute
 ;
     mov edx,ds:reroute_src
-    mov gs:[si].ip_source,edx
+    mov gs:[esi].ip_source,edx
 ;
     push ds
-    push di
+    push edi
 ;
-    mov di,gs
-    mov ds,di
-    mov di,si
+    mov edi,gs
+    mov ds,edi
+    mov edi,esi
     call CalcHeaderCheckSum
 ;
-    mov di,si
-    mov al,ds:[di].ip_hdr_ver
+    mov edi,esi
+    mov al,ds:[edi].ip_hdr_ver
     and al,0Fh
     shl al,2
     xor ah,ah
-    add di,SIZE ip_header
+    add edi,SIZE ip_header
     call CalcUdpCheckSum
 ;
-    pop di
+    pop edi
     pop ds
 
 receive_not_reroute:
-    mov si,di
-    mov ah,gs:[si].ip_ttl
-    mov al,gs:[si].ip_proto
-    mov edx,gs:[si].ip_dest
+    mov esi,edi
+    mov ah,gs:[esi].ip_ttl
+    mov al,gs:[esi].ip_proto
+    mov edx,gs:[esi].ip_dest
 ;
-    push si
-    mov si,cs
-    mov ds,si       
+    push esi
+    mov esi,cs
+    mov ds,esi
     mov esi,OFFSET no_options
-    movzx ecx,cx
     CreateIpHeader
-    pop si
+    pop esi
     jc receive_forward_fail
 ;
-    sub di,SIZE ip_header
-    mov cx,gs:[si].ip_size
+    sub edi,SIZE ip_header
+    movzx ecx,gs:[esi].ip_size
     xchg cl,ch
-    rep movs byte ptr es:[di],gs:[si]
+    rep movs byte ptr es:[edi],gs:[esi]
     SendIp
 
 receive_forward_fail:
-    pop di
+    pop edi
     pop gs
     pop es
     jmp receive_done
 
 receive_this_node:
     mov es:[0],bp
-    mov cx,ds:protocol_count
-    or cx,cx
+    movzx ecx,ds:protocol_count
+    or ecx,ecx
     jz receive_done
-    mov bx,OFFSET protocol_arr
+    mov ebx,OFFSET protocol_arr
 
 receive_prot_loop:
-    mov fs,[bx]
+    mov fs,[ebx]
     mov al,fs:prot_id
-    cmp al,es:[di].ip_proto
+    cmp al,es:[edi].ip_proto
     jne receive_prot_next
 ;
-    mov ax,es
-    mov ds,ax
-    mov bx,ds:[di].ip_id
+    mov eax,es
+    mov ds,eax
+    mov bx,ds:[edi].ip_id
     xchg bl,bh
-    mov cx,ds:[di].ip_size
+    movzx ecx,ds:[edi].ip_size
     xchg cl,ch
-    mov al,ds:[di].ip_hdr_ver
+    mov al,ds:[edi].ip_hdr_ver
     and al,0Fh
     shl al,2
-    xor ah,ah
-    sub cx,ax
-    mov edx,ds:[di].ip_source
+    movzx eax,al
+    sub ecx,eax
+    mov edx,ds:[edi].ip_source
     add edi,SIZE ip_header
     mov esi,edi
-    sub ax,SIZE ip_header
-    add di,ax
+    sub eax,SIZE ip_header
+    add edi,eax
     call fword ptr fs:prot_callback
     jmp receive_done
 
 receive_prot_next:
-    add bx,2
+    add ebx,2
     loop receive_prot_loop
     jmp receive_done
 
 receive_pop_fail:
     pop edx
-    
+
 receive_done:
-    pop bp
+    pop ebp
     pop esi
     pop ecx
-    pop bx
+    pop ebx
     pop eax
     pop gs
     pop fs
     pop ds
-    retf32
+    ret
 receive Endp
 
 
@@ -1654,17 +1657,17 @@ receive Endp
 
 get_gateway_driver      Proc near
     push fs
-    push ax
+    push eax
     push esi
 ;    
-    mov ax,SEG data
-    mov fs,ax
+    mov eax,SEG data
+    mov fs,eax
     mov bx,fs:ip_handle
     mov esi,OFFSET gateway
     GetNetDriver
 ;
     pop esi
-    pop ax
+    pop eax
     pop fs
     ret
 get_gateway_driver  Endp    
@@ -1741,26 +1744,25 @@ ping_gateway  Endp
 
 is_ip_in_use    Proc near
     push ds
-    push ax
-    push bx
+    push eax
+    push ebx
     push esi
 ;    
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     mov bx,ds:ip_handle
 ;
     push edx
-    mov ax,ss
-    mov ds,ax
-    mov si,sp
-    movzx esi,si
+    mov eax,ss
+    mov ds,eax
+    mov esi,esp
 ;    
     IsNetAddressValid
     pop edx
 ;
     pop esi
-    pop bx
-    pop ax
+    pop ebx
+    pop eax
     pop ds
     ret
 is_ip_in_use  Endp      
@@ -1781,15 +1783,15 @@ is_ip_in_use  Endp
 
 define_ip       Proc near
     push es
-    push ax
-    push bx
+    push eax
+    push ebx
     push edx
     push esi
-    push di
+    push edi
 ;
     push ds
-    mov dx,SEG data
-    mov ds,dx
+    mov edx,SEG data
+    mov ds,edx
     mov ds:bc_ip,eax
     cmp eax,ds:my_ip
     pushf
@@ -1803,17 +1805,17 @@ define_ip       Proc near
     je define_ip_done
 ;
     mov edx,eax
-    mov ax,cs
-    mov es,ax
-    mov di,OFFSET ip_name
+    mov eax,cs
+    mov es,eax
+    mov edi,OFFSET ip_name
     call WriteIpEnv
 
 define_ip_done:
-    pop di
+    pop edi
     pop esi
     pop edx
-    pop bx
-    pop ax
+    pop ebx
+    pop eax
     pop es
     ret
 define_ip       Endp
@@ -1833,30 +1835,30 @@ define_ip       Endp
 define_mask     Proc far
     push ds
     push es
-    push ax
+    push eax
     push edx
-    push di
+    push edi
 ;
-    mov ax,SEG data
-    mov ds,ax
-    mov edx,es:[di]
+    mov eax,SEG data
+    mov ds,eax
+    mov edx,es:[edi]
     cmp edx,ds:ip_mask
     je define_mask_done
 ;
     mov ds:ip_mask,edx
 ;
-    mov ax,cs
-    mov es,ax
-    mov di,OFFSET mask_name
+    mov eax,cs
+    mov es,eax
+    mov edi,OFFSET mask_name
     call WriteIpEnv
 
 define_mask_done:
-    pop di
+    pop edi
     pop edx
-    pop ax
+    pop eax
     pop es
     pop ds
-    retf32
+    ret
 define_mask     Endp
 
         
@@ -1874,30 +1876,30 @@ define_mask     Endp
 define_gateway  Proc far
     push ds
     push es
-    push ax
+    push eax
     push edx
-    push di
+    push edi
 ;
-    mov ax,SEG data
-    mov ds,ax
-    mov edx,es:[di]
+    mov eax,SEG data
+    mov ds,eax
+    mov edx,es:[edi]
     cmp edx,ds:gateway
     je define_gateway_done
 ;
     mov ds:gateway,edx
 ;
-    mov ax,cs
-    mov es,ax
-    mov di,OFFSET gateway_name
+    mov eax,cs
+    mov es,eax
+    mov edi,OFFSET gateway_name
     call WriteIpEnv
 
 define_gateway_done:
-    pop di
+    pop edi
     pop edx
-    pop ax
+    pop eax
     pop es
     pop ds
-    retf32
+    ret
 define_gateway  Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1913,28 +1915,28 @@ define_gateway  Endp
 RebindGateway   Proc near        
     push ds
     push fs
-    push ax
-    push bx
+    push eax
+    push ebx
     push esi
 ;
-    mov ax,SEG data
-    mov fs,ax
+    mov eax,SEG data
+    mov fs,eax
     mov esi,OFFSET gateway
     mov bx,fs:ip_handle
     GetNetDriver
     jc rgDone
 ;
     mov fs,bx
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     mov esi,OFFSET gateway
     mov bx,ds:ip_handle
     ReqArp
 
 rgDone:
     pop esi
-    pop bx
-    pop ax
+    pop ebx
+    pop eax
     pop fs
     pop ds
     ret
@@ -1955,17 +1957,17 @@ RebindGateway   Endp
 RebindIP        Proc near        
     push ds
     push fs
-    push ax
-    push bx
+    push eax
+    push ebx
     push esi
     push ebp
     mov ebp,esp
     push edx
 ;
-    mov ax,SEG data
-    mov ds,ax
-    mov ax,ss
-    mov fs,ax
+    mov eax,SEG data
+    mov ds,eax
+    mov eax,ss
+    mov fs,eax
     lea esi,[ebp-4]
     mov bx,ds:ip_handle
     GetNetDriver
@@ -1973,8 +1975,8 @@ RebindIP        Proc near
 ;
     mov fs,bx
     mov bx,ds:ip_handle
-    mov ax,ss
-    mov ds,ax
+    mov eax,ss
+    mov ds,eax
     lea esi,[ebp-4]
     ReqArp
 
@@ -1982,8 +1984,8 @@ riDone:
     pop edx
     pop ebp
     pop esi
-    pop bx
-    pop ax
+    pop ebx
+    pop eax
     pop fs
     pop ds
     ret
@@ -1995,7 +1997,7 @@ RebindIP        Endp
 ;
 ;       Purpose:        received IP data
 ;
-;       Parameters:         ES:DI   Name
+;       Parameters:     ES:EDI  Name
 ;
 ;       Returns:        NC          Found
 ;                       EAX         IP number
@@ -2007,32 +2009,32 @@ RebindIP        Endp
 GetIPNumber     Proc near
     push ds
     push ebx
-    push cx
-    push si
+    push ecx
+    push esi
 ;
     LockSysEnv
     mov ds,bx
-    xor si,si
+    xor esi,esi
 find_ip:
-    push di
+    push edi
 find_ip_loop:
     cmpsb
     jnz find_ip_next
-    mov al,es:[di]
+    mov al,es:[edi]
     or al,al
     jnz find_ip_loop
-    mov al,[si]
+    mov al,[esi]
     cmp al,'='
     je find_ip_found
 
 find_ip_next:
-    pop di
+    pop edi
 
 find_ip_next_bp:
     lodsb
     or al,al
     jnz find_ip_next_bp
-    mov al,[si]
+    mov al,[esi]
     or al,al
     jne find_ip
     xor eax,eax
@@ -2040,15 +2042,15 @@ find_ip_next_bp:
     jmp find_ip_done
 
 find_ip_found:
-    pop di
+    pop edi
     xor ebx,ebx
-    inc si
-    mov cx,4
+    inc esi
+    mov ecx,4
 find_ip_decode:
     xor al,al
 find_ip_digit:
-    mov dl,[si]
-    inc si
+    mov dl,[esi]
+    inc esi
     sub dl,'0'
     jc find_ip_save
     cmp dl,10
@@ -2061,7 +2063,7 @@ find_ip_digit:
 find_ip_save:
     mov bl,al
     ror ebx,8
-    loop find_ip_decode         
+    loop find_ip_decode
 ;
     mov eax,ebx
     clc
@@ -2071,21 +2073,21 @@ find_ip_done:
     UnlockSysEnv
     popf
 ;
-    pop si
-    pop cx
+    pop esi
+    pop ecx
     pop ebx
     pop ds
     ret
 GetIPNumber     Endp
 
-        
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
 ;       Name:           GetEnvStr
 ;
 ;       Purpose:        Get environment string
 ;
-;       Parameters:     ES:DI   Name
+;       Parameters:     ES:EDI  Name
 ;
 ;       Returns:        NC          Found
 ;                       AX          Sel
@@ -2093,43 +2095,43 @@ GetIPNumber     Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
     public GetEnvStr
-    
+
 GetEnvStr     Proc near
     push ds
     push es
     push ebx
-    push cx
-    push si
-    push di
+    push ecx
+    push esi
+    push edi
 ;
     LockSysEnv
     mov ds,bx
-    xor si,si
+    xor esi,esi
 
 gesRetry:
-    push di
+    push edi
 
 gesLoop:
     cmpsb
     jnz gesNext
 ;
-    mov al,es:[di]
+    mov al,es:[edi]
     or al,al
     jnz gesLoop
 ;
-    mov al,[si]
+    mov al,[esi]
     cmp al,'='
     je gesFound
 
 gesNext:
-    pop di
+    pop edi
 
 gesNextBp:
     lodsb
     or al,al
     jnz gesNextBp
 ;
-    mov al,[si]
+    mov al,[esi]
     or al,al
     jne gesRetry
 ;
@@ -2137,29 +2139,29 @@ gesNextBp:
     jmp gesDone
 
 gesFound:
-    pop di
+    pop edi
     xor ebx,ebx
-    inc si
+    inc esi
 ;
-    xor cx,cx
-    push si
+    xor ecx,ecx
+    push esi
 
 gesSizeLoop:
     lodsb
     or al,al
     je gesSizeOk
 ;
-    inc cx
+    inc ecx
     jmp gesSizeLoop
 
 gesSizeOk:
-    inc cx
-    movzx eax,cx
+    inc ecx
+    mov eax,ecx
     AllocateSmallGlobalMem
 ;
-    pop si
-    xor di,di
-    rep movsb
+    pop esi
+    xor edi,edi
+    rep movs byte ptr es:[edi],ds:[esi]
     mov ax,es
     clc
 
@@ -2168,23 +2170,23 @@ gesDone:
     UnlockSysEnv
     popf
 ;
-    pop di
-    pop si
-    pop cx
+    pop edi
+    pop esi
+    pop ecx
     pop ebx
     pop es
     pop ds
     ret
 GetEnvStr     Endp
 
-        
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
 ;       Name:           GetValue
 ;
 ;       Purpose:        Get value from environment
 ;
-;       Parameters:         ES:DI   Name
+;       Parameters:     ES:EDI  Name
 ;
 ;       Returns:        NC          Found
 ;                   AX      Value
@@ -2192,40 +2194,40 @@ GetEnvStr     Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
     public GetValue
-    
+
 GetValue    Proc near
     push ds
-    push bx
-    push cx
-    push si
+    push ebx
+    push ecx
+    push esi
 ;
     LockSysEnv
     mov ds,bx
-    xor si,si
-    
+    xor esi,esi
+
 find_val:
-    push di
+    push edi
 
 find_val_loop:
     cmpsb
     jnz find_val_next
-;       
-    mov al,es:[di]
+;
+    mov al,es:[edi]
     or al,al
     jnz find_val_loop
-    mov al,[si]
+    mov al,[esi]
     cmp al,'='
     je find_val_found
 
 find_val_next:
-    pop di
+    pop edi
 
 find_val_next_bp:
     lodsb
     or al,al
     jnz find_val_next_bp
 ;
-    mov al,[si]
+    mov al,[esi]
     or al,al
     jne find_val
 ;
@@ -2234,19 +2236,19 @@ find_val_next_bp:
     jmp find_val_done
 
 find_val_found:
-    pop di
-    inc si  
+    pop edi
+    inc esi
     xor ax,ax
 
 find_val_digit:
-    mov bl,[si]
-    inc si
+    mov bl,[esi]
+    inc esi
     sub bl,'0'
     jc find_val_save
 ;
     cmp bl,10
     jnc find_val_save
-;       
+;
     mov cx,10
     mul cx
     add al,bl
@@ -2261,9 +2263,9 @@ find_val_done:
     UnlockSysEnv
     popf
 ;
-    pop si
-    pop cx
-    pop bx
+    pop esi
+    pop ecx
+    pop ebx
     pop ds
     ret
 GetValue    Endp
@@ -2280,23 +2282,23 @@ GetValue    Endp
 
 link_up_arp  Proc far
     push ds
-    push bx
+    push ebx
 ;    
     call dhcp_link_up
 ;
     call IsDhcpEnabled
     jnc link_up_done
 ;    
-    mov bx,SEG data
-    mov ds,bx
+    mov ebx,SEG data
+    mov ds,ebx
     mov esi,OFFSET gateway
     mov bx,ds:ip_handle
     ReqArp
 
 link_up_done:
-    pop bx
+    pop ebx
     pop ds    
-    retf32
+    ret
 link_up_arp Endp
 
         
@@ -2322,15 +2324,15 @@ itmDhcpLoop:
     call IsDhcpDone
     jnc itmDhcpDone
 ;
-    push ax
+    push eax
     mov ax,10
     WaitMilliSec
-    pop ax
+    pop eax
     jmp itmDhcpLoop
 
 itmDhcpDone:
-    mov bx,SEG data
-    mov fs,bx
+    mov ebx,SEG data
+    mov fs,ebx
     mov bx,fs:ip_handle
 ;
     push edx
@@ -2345,13 +2347,13 @@ itmDhcpDone:
     push es
     push edi
     push edx
-    mov ax,ss
-    mov ds,ax
+    mov eax,ss
+    mov ds,eax
     mov esi,esp
     GetNetAddress
 ;
-    mov ax,es
-    mov ds,ax
+    mov eax,es
+    mov ds,eax
     mov esi,edi
 ;
     pop ebx
@@ -2371,14 +2373,14 @@ ip_to_mac    Endp
 
 ip_to_mac32:
     call ip_to_mac
-    retf32
+    retf
 
 ip_to_mac16   PROC far
     push edi
     movzx edi,di
     call ip_to_mac
     pop edi
-    retf32
+    ret
 ip_to_mac16   ENDP
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2402,23 +2404,23 @@ gmDhcpLoop:
     call IsDhcpDone
     jnc gmDhcpDone
 ;
-    push ax
+    push eax
     mov ax,10
     WaitMilliSec
-    pop ax
+    pop eax
     jmp gmDhcpLoop
 
 gmDhcpDone:
-    mov bx,SEG data
-    mov fs,bx
+    mov ebx,SEG data
+    mov fs,ebx
     mov bx,fs:ip_handle
 ;
-    mov dx,SEG data
-    mov ds,dx
+    mov edx,SEG data
+    mov ds,edx
     mov edx,ds:gateway
     push edx
-    mov ax,ss
-    mov ds,ax
+    mov eax,ss
+    mov ds,eax
     mov esi,esp
     GetNetMac
     pop edx
@@ -2432,14 +2434,14 @@ get_mac    Endp
 
 get_mac32:
     call get_mac
-    retf32
+    retf
 
 get_mac16   PROC far
     push edi
     movzx edi,di
     call get_mac
     pop edi
-    retf32
+    ret
 get_mac16   ENDP
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2480,7 +2482,7 @@ icDone:
     pop edx
     pop eax
     pop ds
-    retf32
+    ret
 is_cachable     Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2504,23 +2506,23 @@ init_tasking    Proc far
     push es
     pushad
 ;    
-    mov ax,SEG data
-    mov ds,ax    
-    mov ax,cs
-    mov es,ax
-    mov di,OFFSET ip_name
+    mov eax,SEG data
+    mov ds,eax
+    mov eax,cs
+    mov es,eax
+    mov edi,OFFSET ip_name
     call GetIPNumber
     mov ds:my_ip,eax
 ;
-    mov di,OFFSET mask_name
+    mov edi,OFFSET mask_name
     call GetIpNumber
     mov ds:ip_mask,eax
 ;
-    mov di,OFFSET gateway_name
+    mov edi,OFFSET gateway_name
     call GetIPNumber
     mov ds:gateway,eax
 ;
-    mov di,OFFSET host_name
+    mov edi,OFFSET host_name
     call GetEnvStr
     jnc iHostOk
 ;
@@ -2528,10 +2530,10 @@ init_tasking    Proc far
     push es
     mov eax,5
     AllocateSmallGlobalMem
-    xor di,di
-    mov si,OFFSET default_host
-    mov cx,5
-    rep movs byte ptr es:[di],cs:[si]
+    xor edi,edi
+    mov esi,OFFSET default_host
+    mov ecx,5
+    rep movs byte ptr es:[edi],cs:[esi]
     mov ax,es
     pop es
     pop ds
@@ -2540,7 +2542,7 @@ iHostOk:
     mov ds:host_name_sel,ax
 ;
     mov ds:dhcp_no_netmask,0
-    mov di,OFFSET dhcp_no_mask_name
+    mov edi,OFFSET dhcp_no_mask_name
     call GetValue       
     jc iMaskValueOk
 ;
@@ -2548,15 +2550,15 @@ iHostOk:
 
 iMaskValueOk:
     mov al,ds:dhcp_no_netmask
-    push ax
+    push eax
 ;        
     call init_task_dhcp
 ;
-    mov ax,cs
-    mov ds,ax
-    mov es,ax
+    mov eax,cs
+    mov ds,eax
+    mov es,eax
 ;
-    pop ax
+    pop eax
     or al,al
     jnz iMaskDone
 ;    
@@ -2580,7 +2582,7 @@ iMaskDone:
     popad
     pop es
     pop ds
-    retf32
+    ret
 init_tasking    Endp
 
 
@@ -2597,26 +2599,26 @@ reroute_ip_src_name    DB 'REROUTE.SRC',0
 reroute_ip_dst_name    DB 'REROUTE.DST',0
 
 init    PROC far
-    mov bx,SEG data
-    mov es,bx
-    mov ds,bx
+    mov ebx,SEG data
+    mov es,ebx
+    mov ds,ebx
     mov ds:protocol_count,0
     mov ds:curr_id,1
     mov ds:reroute_ip,0
 ;
-    mov ax,cs
-    mov es,ax
-    mov di,OFFSET reroute_ip_src_name
+    mov eax,cs
+    mov es,eax
+    mov edi,OFFSET reroute_ip_src_name
     call GetIPNumber
     mov ds:reroute_src,eax
 ;
-    mov di,OFFSET reroute_ip_dst_name
+    mov edi,OFFSET reroute_ip_dst_name
     call GetIPNumber
     mov ds:reroute_dst,eax
 ;
-    mov ax,cs
-    mov ds,ax
-    mov es,ax
+    mov eax,cs
+    mov ds,eax
+    mov es,eax
 ;
     mov esi,OFFSET hook_ip
     mov edi,OFFSET hook_ip_name
@@ -2704,10 +2706,10 @@ init    PROC far
     mov ax,get_mac_address_nr
     RegisterUserGate
 ;
-    mov cx,4
+    mov ecx,4
     mov dx,800h
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     mov ds:my_ip,0
     mov ds:bc_ip,0
     mov ds:host_name_sel,0
@@ -2716,13 +2718,13 @@ init    PROC far
     RegisterNetProtocol
     mov ds:ip_handle,bx
 ;
-    mov ax,cs
-    mov es,ax
+    mov eax,cs
+    mov es,eax
     mov edi,OFFSET is_cachable
     SetupNetCachable
 ;
-    mov ax,cs
-    mov es,ax
+    mov eax,cs
+    mov es,eax
     mov edi,OFFSET init_tasking
     HookInitTasking
 ;

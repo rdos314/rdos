@@ -1739,15 +1739,15 @@ RetransmitData  Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 retransmit_tab:
-rt0     DW OFFSET RetransmitSynSent
-rt1 DW OFFSET RetransmitSynRcvd
-rt2 DW OFFSET RetransmitData
-rt3     DW OFFSET RetransmitData
-rt4     DW OFFSET IgnoreDummy
-rt5 DW OFFSET RetransmitData
-rt6 DW OFFSET RetransmitData
-rt7 DW OFFSET IgnoreDummy
-rt8 DW OFFSET IgnoreDummy
+rt0     DD OFFSET RetransmitSynSent
+rt1 DD OFFSET RetransmitSynRcvd
+rt2 DD OFFSET RetransmitData
+rt3     DD OFFSET RetransmitData
+rt4     DD OFFSET IgnoreDummy
+rt5 DD OFFSET RetransmitData
+rt6 DD OFFSET RetransmitData
+rt7 DD OFFSET IgnoreDummy
+rt8 DD OFFSET IgnoreDummy
 
 Retransmit      Proc near
     push es
@@ -1829,8 +1829,8 @@ retrans_do:
     call SetResendTimeout
 ;
     movzx ebx,ds:tcp_state
-    add ebx,ebx
-    call word ptr cs:[ebx].retransmit_tab
+    shl ebx,2
+    call dword ptr cs:[ebx].retransmit_tab
 
 retrans_done:
     pop edi
@@ -3361,15 +3361,15 @@ ReceiveChecksum Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ReceiveTab:
-rt00 DW OFFSET ReceiveSynSent
-rt01 DW OFFSET ReceiveSynRcvd
-rt02 DW OFFSET ReceiveEstab
-rt03 DW OFFSET ReceiveFinWait1
-rt04 DW OFFSET ReceiveFinWait2
-rt05 DW OFFSET ReceiveCloseWait
-rt06 DW OFFSET ReceiveLastAck
-rt07 DW OFFSET ReceiveClosing
-rt08 DW OFFSET ReceiveTimeWait
+rt00 DD OFFSET ReceiveSynSent
+rt01 DD OFFSET ReceiveSynRcvd
+rt02 DD OFFSET ReceiveEstab
+rt03 DD OFFSET ReceiveFinWait1
+rt04 DD OFFSET ReceiveFinWait2
+rt05 DD OFFSET ReceiveCloseWait
+rt06 DD OFFSET ReceiveLastAck
+rt07 DD OFFSET ReceiveClosing
+rt08 DD OFFSET ReceiveTimeWait
 
 Receive Proc far
     push ebx
@@ -3465,8 +3465,8 @@ receive_connection:
     call ProcessOptions
     and ds:tcp_pending,NOT FLAG_RETRY
     movzx ebx,ds:tcp_state
-    add ebx,ebx
-    call word ptr cs:[ebx].ReceiveTab
+    shl ebx,2
+    call dword ptr cs:[ebx].ReceiveTab
     pop es
     mov ax,ds:tcp_pending
     test ax,FLAG_ACK
@@ -3606,7 +3606,7 @@ receive_rst_done:
 
 receive_done:
     pop ebx
-    retf32
+    ret
 Receive Endp
 
 
@@ -3649,7 +3649,7 @@ create_tcp_listen       Proc far
     pop eax
     pop es
     pop ds
-    retf32
+    ret
 create_tcp_listen   Endp
 
 
@@ -3710,7 +3710,7 @@ get_listen_done:
     pop ebx
     pop es
     pop ds  
-    retf32
+    ret
 get_tcp_listen  Endp
 
 
@@ -3749,7 +3749,7 @@ close_tcp_listen_done:
     popad
     pop es
     pop ds
-    retf32
+    ret
 close_tcp_listen    Endp
 
 
@@ -3854,7 +3854,7 @@ wait_tcp_done:
     pop ebx
     pop eax
     pop ds  
-    retf32
+    ret
 wait_for_tcp_connection Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -4005,7 +4005,7 @@ open_tcp_done:
     pop ecx
     pop eax
     pop ds
-    retf32
+    ret
 open_tcp_connection     Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -4072,15 +4072,15 @@ CloseCloseWait  Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 close_tab:
-cl0 DW OFFSET CloseDelete
-cl1 DW OFFSET CloseDelete
-cl2 DW OFFSET CloseNormal
-cl3 DW OFFSET IgnoreDummy
-cl4 DW OFFSET IgnoreDummy
-cl5 DW OFFSET CloseCloseWait
-cl6 DW OFFSET IgnoreDummy
-cl7 DW OFFSET IgnoreDummy
-cl8 DW OFFSET IgnoreDummy
+cl0 DD OFFSET CloseDelete
+cl1 DD OFFSET CloseDelete
+cl2 DD OFFSET CloseNormal
+cl3 DD OFFSET IgnoreDummy
+cl4 DD OFFSET IgnoreDummy
+cl5 DD OFFSET CloseCloseWait
+cl6 DD OFFSET IgnoreDummy
+cl7 DD OFFSET IgnoreDummy
+cl8 DD OFFSET IgnoreDummy
 
 CloseConnection    Proc near
     push ds
@@ -4089,8 +4089,8 @@ CloseConnection    Proc near
 ;
     EnterSection ds:tcp_section
     movzx ebx,ds:tcp_state
-    add ebx,ebx
-    call word ptr cs:[ebx].close_tab
+    shl ebx,2
+    call dword ptr cs:[ebx].close_tab
     LeaveSection ds:tcp_section
 ;
     call SignalChange
@@ -4183,7 +4183,7 @@ close_tcp_done:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 close_tcp_connection    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -4218,8 +4218,8 @@ delete_socket_handle    Proc far
     mov ds,ax
     EnterSection ds:tcp_section
     movzx ebx,ds:tcp_state
-    add ebx,ebx
-    call word ptr cs:[ebx].close_tab
+    shl ebx,2
+    call dword ptr cs:[ebx].close_tab
     LeaveSection ds:tcp_section
     clc
 
@@ -4228,7 +4228,7 @@ delete_socket_handle_done:
     pop eax
     pop es
     pop ds
-    retf32
+    ret
 delete_socket_handle    Endp
 
 
@@ -4272,7 +4272,7 @@ delete_listen_handle_done:
     pop eax
     pop es
     pop ds
-    retf32
+    ret
 delete_listen_handle    Endp
 
 
@@ -4346,7 +4346,7 @@ delete_tcp_done:
     ApiCheckEdx
     ApiCheckEcx
     ApiCheckEax
-    retf32
+    ret
 delete_tcp_connection   Endp
 
 
@@ -4415,7 +4415,7 @@ is_tcp_idle_done:
     ApiCheckEdx
     ApiCheckEcx
     ApiCheckEax
-    retf32
+    ret
 is_tcp_connection_idle  Endp
 
 
@@ -4482,7 +4482,7 @@ is_tcp_closed_done:
     ApiCheckEdx
     ApiCheckEcx
     ApiCheckEax
-    retf32
+    ret
 is_tcp_connection_closed    Endp
 
 
@@ -4534,7 +4534,7 @@ get_rem_ip_done:
     ApiCheckEsi
     ApiCheckEdx
     ApiCheckEcx
-    retf32
+    ret
 get_remote_tcp_connection_ip    Endp
 
 
@@ -4586,7 +4586,7 @@ get_rem_port_done:
     ApiCheckEsi
     ApiCheckEdx
     ApiCheckEcx
-    retf32
+    ret
 get_remote_tcp_connection_port  Endp
 
 
@@ -4638,7 +4638,7 @@ get_local_port_done:
     ApiCheckEsi
     ApiCheckEdx
     ApiCheckEcx
-    retf32
+    ret
 get_local_tcp_connection_port   Endp
 
 
@@ -4701,15 +4701,15 @@ AbortReset      Endp
 abort_tcp_connection_name DB 'Abort TCP Connection',0
 
 abort_tab:
-ab0     DW OFFSET AbortDelete
-ab1 DW OFFSET AbortReset
-ab2 DW OFFSET AbortReset
-ab3     DW OFFSET AbortReset
-ab4     DW OFFSET AbortReset
-ab5 DW OFFSET AbortReset
-ab6 DW OFFSET AbortDelete
-ab7 DW OFFSET AbortDelete
-ab8 DW OFFSET AbortDelete
+ab0     DD OFFSET AbortDelete
+ab1 DD OFFSET AbortReset
+ab2 DD OFFSET AbortReset
+ab3     DD OFFSET AbortReset
+ab4     DD OFFSET AbortReset
+ab5 DD OFFSET AbortReset
+ab6 DD OFFSET AbortDelete
+ab7 DD OFFSET AbortDelete
+ab8 DD OFFSET AbortDelete
 
 abort_tcp_connection    Proc far
     push ds
@@ -4728,15 +4728,15 @@ abort_tcp_connection    Proc far
     mov ds,ax
     EnterSection ds:tcp_section
     movzx ebx,ds:tcp_state
-    add ebx,ebx
-    call word ptr cs:[ebx].abort_tab
+    shl ebx,2
+    call dword ptr cs:[ebx].abort_tab
     LeaveSection ds:tcp_section
 
 abort_tcp_done:
     popad
     pop es
     pop ds
-    retf32
+    ret
 abort_tcp_connection    Endp
 
 
@@ -4803,7 +4803,7 @@ start_wait_for_done:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 start_wait_for_connection Endp
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -4838,7 +4838,7 @@ stop_wait_done:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 stop_wait_for_connection Endp
 
 
@@ -4855,7 +4855,7 @@ stop_wait_for_connection Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 clear_connection    PROC far
-    retf32
+    ret
 clear_connection Endp
 
 
@@ -4903,7 +4903,7 @@ is_idle_done:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 is_connection_idle Endp
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -4949,7 +4949,7 @@ add_wait_done:
     pop eax
     pop es
     pop ds
-    retf32
+    ret
 add_wait_for_tcp_connection     ENDP
 
 
@@ -4993,7 +4993,7 @@ start_wait_for_listen_done:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 start_wait_for_listen Endp
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -5028,7 +5028,7 @@ stop_wait_listen_done:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 stop_wait_for_listen Endp
 
 
@@ -5045,7 +5045,7 @@ stop_wait_for_listen Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 clear_listen    PROC far
-    retf32
+    ret
 clear_listen Endp
 
 
@@ -5088,7 +5088,7 @@ is_listen_idle_done:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 is_listen_idle Endp
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -5134,7 +5134,7 @@ add_wait_listen_done:
     pop eax
     pop es
     pop ds
-    retf32
+    ret
 add_wait_for_tcp_listen ENDP
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -5193,15 +5193,15 @@ pnDone:
 PollNormal      Endp
 
 poll_tab:
-pd0 DW OFFSET Failed
-pd1 DW OFFSET Failed
-pd2 DW OFFSET PollNormal
-pd3 DW OFFSET PollNormal
-pd4 DW OFFSET PollNormal
-pd5 DW OFFSET PollNormal
-pd6 DW OFFSET Failed
-pd7 DW OFFSET Failed
-pd8 DW OFFSET Failed
+pd0 DD OFFSET Failed
+pd1 DD OFFSET Failed
+pd2 DD OFFSET PollNormal
+pd3 DD OFFSET PollNormal
+pd4 DD OFFSET PollNormal
+pd5 DD OFFSET PollNormal
+pd6 DD OFFSET Failed
+pd7 DD OFFSET Failed
+pd8 DD OFFSET Failed
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
@@ -5324,15 +5324,15 @@ ReadNormal      Endp
 read_tcp_connection_name DB 'Read TCP Connection',0
 
 read_tab:
-rd0     DW OFFSET Failed
-rd1 DW OFFSET Failed
-rd2 DW OFFSET ReadNormal
-rd3     DW OFFSET ReadNormal
-rd4     DW OFFSET ReadNormal
-rd5 DW OFFSET ReadNormal
-rd6 DW OFFSET Failed
-rd7 DW OFFSET Failed
-rd8 DW OFFSET Failed
+rd0     DD OFFSET Failed
+rd1 DD OFFSET Failed
+rd2 DD OFFSET ReadNormal
+rd3     DD OFFSET ReadNormal
+rd4     DD OFFSET ReadNormal
+rd5 DD OFFSET ReadNormal
+rd6 DD OFFSET Failed
+rd7 DD OFFSET Failed
+rd8 DD OFFSET Failed
 
 read_tcp_connection16   Proc far
     push ds
@@ -5359,8 +5359,8 @@ read_tcp_connection16   Proc far
     movzx edi,di
     EnterSection ds:tcp_section
     movzx ebx,ds:tcp_state
-    add ebx,ebx
-    call word ptr cs:[ebx].read_tab
+    shl ebx,2
+    call dword ptr cs:[ebx].read_tab
     pushf
     LeaveSection ds:tcp_section
     popf
@@ -5375,7 +5375,7 @@ read_tcp_done16:
     pop fs
     pop es
     pop ds
-    retf32
+    ret
 read_tcp_connection16   Endp
 
 read_tcp_connection32   Proc far
@@ -5401,8 +5401,8 @@ read_tcp_connection32   Proc far
     mov ds,ax
     EnterSection ds:tcp_section
     movzx ebx,ds:tcp_state
-    add ebx,ebx
-    call word ptr cs:[ebx].read_tab
+    shl ebx,2
+    call dword ptr cs:[ebx].read_tab
     pushf
     LeaveSection ds:tcp_section
     popf
@@ -5417,7 +5417,7 @@ read_tcp_done32:
     pop fs
     pop es
     pop ds
-    retf32
+    ret
 read_tcp_connection32   Endp
 
 
@@ -5536,15 +5536,15 @@ WriteNormal     Endp
 write_tcp_connection_name       DB 'Write TCP Connection',0
 
 write_tab:
-wr0     DW OFFSET Failed
-wr1 DW OFFSET Failed
-wr2 DW OFFSET WriteNormal
-wr3     DW OFFSET Failed
-wr4     DW OFFSET Failed
-wr5 DW OFFSET WriteNormal
-wr6 DW OFFSET Failed
-wr7 DW OFFSET Failed
-wr8 DW OFFSET Failed
+wr0     DD OFFSET Failed
+wr1 DD OFFSET Failed
+wr2 DD OFFSET WriteNormal
+wr3     DD OFFSET Failed
+wr4     DD OFFSET Failed
+wr5 DD OFFSET WriteNormal
+wr6 DD OFFSET Failed
+wr7 DD OFFSET Failed
+wr8 DD OFFSET Failed
 
 write_tcp_connection16  Proc far
     push ds
@@ -5567,8 +5567,8 @@ write_tcp_connection16  Proc far
     mov ds,bx
     EnterSection ds:tcp_section
     movzx ebx,ds:tcp_state
-    add ebx,ebx
-    call word ptr cs:[ebx].write_tab
+    shl ebx,2
+    call dword ptr cs:[ebx].write_tab
     pushf
     LeaveSection ds:tcp_section
     popf
@@ -5578,7 +5578,7 @@ write_tcp_done16:
     pop fs
     pop es
     pop ds
-    retf32
+    ret
 write_tcp_connection16  Endp
 
 write_tcp_connection32  Proc far
@@ -5599,8 +5599,8 @@ write_tcp_connection32  Proc far
     mov ds,ax
     EnterSection ds:tcp_section
     movzx ebx,ds:tcp_state
-    add ebx,ebx
-    call word ptr cs:[ebx].write_tab
+    shl ebx,2
+    call dword ptr cs:[ebx].write_tab
     pushf
     LeaveSection ds:tcp_section
     popf
@@ -5610,7 +5610,7 @@ write_tcp_done32:
     pop fs
     pop es
     pop ds
-    retf32
+    ret
 write_tcp_connection32  Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -5675,7 +5675,7 @@ push_tcp_done:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 push_tcp_connection     Endp
 
         
@@ -5725,7 +5725,7 @@ poll_tcp_done:
     ApiCheckEsi
     ApiCheckEdx
     ApiCheckEcx
-    retf32
+    ret
 poll_tcp_connection     Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -5777,7 +5777,7 @@ gtcwsDone:
     pop ecx
     pop ebx
     pop ds
-    retf32
+    ret
 get_tcp_connection_write_space    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -5842,7 +5842,7 @@ wcwsDone:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 wait_for_tcp_connection_write_space    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -5881,7 +5881,7 @@ startNotifyDone:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 start_tcp_connection_notify    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -5919,7 +5919,7 @@ stopNotifyDone:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 stop_tcp_connection_notify    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -6269,7 +6269,7 @@ utmLeave:
 ;
     popad
     pop ds
-    retf32
+    ret
 update_tcp_mtu  Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -6320,7 +6320,7 @@ ctdDone:
     pop esi
     pop ecx
     pop ds
-    retf32
+    ret
 connect_tcp_socket	Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -6354,7 +6354,7 @@ close_tcp_socket    Proc far
 
 ctsDone:
     pop ds
-    retf32
+    ret
 close_tcp_socket    Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -6407,8 +6407,8 @@ ptsDo:
 ;
     mov eax,2000
     movzx ebx,ds:tcp_state
-    add ebx,ebx
-    call word ptr cs:[ebx].poll_tab
+    shl ebx,2
+    call dword ptr cs:[ebx].poll_tab
 ;
     pop ebp
     pop edi
@@ -6424,7 +6424,7 @@ ptsLeave:
 
 ptsDone:
     pop ds
-    retf32
+    ret
 poll_tcp_socket	   Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -6479,8 +6479,8 @@ rtsDo:
 ;
     mov eax,2000
     movzx ebx,ds:tcp_state
-    add ebx,ebx
-    call word ptr cs:[ebx].read_tab
+    shl ebx,2
+    call dword ptr cs:[ebx].read_tab
 ;
     pop ebp
     pop edi
@@ -6500,7 +6500,7 @@ rtsDone:
     xor eax,eax
 ;
     pop ds
-    retf32
+    ret
 read_tcp_socket    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -6540,8 +6540,8 @@ write_tcp_socket    Proc far
     mov ds,bx
     EnterSection ds:tcp_section
     movzx ebx,ds:tcp_state
-    add ebx,ebx
-    call word ptr cs:[ebx].write_tab
+    shl ebx,2
+    call dword ptr cs:[ebx].write_tab
     jc wtsLeave
 ;
     test ds:tcp_pending,FLAG_SEND_PUSH
@@ -6569,7 +6569,7 @@ wtsLeave:
 
 wtsDone:
     pop ds
-    retf32
+    ret
 write_tcp_socket    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -6623,7 +6623,7 @@ srtsDone:
     pop ecx
     pop ebx
     pop ds
-    retf32
+    ret
 start_read_tcp_socket    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -6654,7 +6654,7 @@ stop_read_tcp_socket    Proc far
 
 ertsDone:
     pop ds
-    retf32
+    ret
 stop_read_tcp_socket    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -6712,7 +6712,7 @@ swtsDone:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 start_write_tcp_socket    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -6741,7 +6741,7 @@ stop_write_tcp_socket    Proc far
 
 ewtsDone:
     pop ds
-    retf32
+    ret
 stop_write_tcp_socket    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -6787,7 +6787,7 @@ setsLeave:
 setsDone:
     pop ebx
     pop ds
-    retf32
+    ret
 start_exception_tcp_socket    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -6816,7 +6816,7 @@ stop_exception_tcp_socket    Proc far
 
 eetsDone:
     pop ds
-    retf32
+    ret
 stop_exception_tcp_socket    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -6848,7 +6848,7 @@ get_tcp_socket_read_count    Proc far
 
 gtsrcDone:
     pop ds
-    retf32
+    ret
 get_tcp_socket_read_count    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -6892,7 +6892,7 @@ gtswsSizeOk:
 gtswsDone:
     pop eax
     pop ds
-    retf32
+    ret
 get_tcp_socket_write_space    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -6936,7 +6936,7 @@ hseLeave:
 
 hseDone:
     pop ds
-    retf32
+    ret
 has_tcp_socket_exception    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

@@ -329,7 +329,7 @@ Timeout Proc far
     Signal
 
 udp_timeout_done:
-    retf32
+    ret
 Timeout Endp
 
         
@@ -531,7 +531,7 @@ udp_query_done:
     pop eax
     pop fs
     pop ds  
-    retf32
+    ret
 query_udp       Endp
 
         
@@ -624,12 +624,12 @@ send_udp16   Proc far
 ;
     pop edi
     pop ecx
-    retf32    
+    ret    
 send_udp16   Endp
 
 send_udp32   Proc far
     call send_udp    
-    retf32    
+    ret    
 send_udp32   Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -710,7 +710,7 @@ broadcast_driver_udp_done:
     pop fs
     pop es
     pop ds    
-    retf32
+    ret
 broadcast_driver_udp       Endp
 
         
@@ -803,7 +803,7 @@ send_driver_udp_done:
     popad
     pop fs
     pop es
-    retf32
+    ret
 send_driver_udp       Endp
 
         
@@ -903,7 +903,7 @@ listen_udp_port Proc far
     pop eax
     pop es
     pop ds  
-    retf32
+    ret
 listen_udp_port Endp
 
         
@@ -965,7 +965,7 @@ blcDone:
 ;    
     pop eax
     pop ds        
-    retf32
+    ret
 broadcast_listen_callback   Endp
    
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -997,7 +997,7 @@ broadcast_udp_callback    Proc far
     popad
     pop es
     pop ds
-    retf32
+    ret
 broadcast_udp_callback    Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1055,12 +1055,12 @@ broadcast_udp16   Proc far
 ;
     pop edi
     pop ecx
-    retf32    
+    ret    
 broadcast_udp16   Endp
 
 broadcast_udp32   Proc far
     call broadcast_udp    
-    retf32    
+    ret    
 broadcast_udp32   Endp
    
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1092,7 +1092,7 @@ broadcast_send_callback    Proc far
     popad
     pop es
     pop ds
-    retf32
+    ret
 broadcast_send_callback    Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1227,12 +1227,12 @@ broadcast_query_udp16   Proc far
     pop edi
     pop esi
     pop ecx
-    retf32    
+    ret    
 broadcast_query_udp16   Endp
 
 broadcast_query_udp32   Proc far
     call broadcast_query_udp    
-    retf32    
+    ret    
 broadcast_query_udp32   Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1510,7 +1510,7 @@ open_udp_connection     Proc far
     pop edx
     pop eax
     pop ds
-    retf32
+    ret
 open_udp_connection     Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1548,7 +1548,7 @@ close_udp_connection    Proc far
 close_udp_done:    
     pop eax
     pop ds
-    retf32
+    ret
 close_udp_connection    Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1651,12 +1651,12 @@ send_udp_connection16   Proc far
 ;
     pop edi
     pop ecx
-    retf32    
+    ret    
 send_udp_connection16   Endp
 
 send_udp_connection32   Proc far
     call send_udp_connection 
-    retf32    
+    ret    
 send_udp_connection32   Endp
 
         
@@ -1694,7 +1694,7 @@ peek_udp_connection    Proc far
 peek_udp_done:    
     pop eax
     pop ds
-    retf32
+    ret
 peek_udp_connection    Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1784,12 +1784,12 @@ read_udp_connection16   Proc far
 ;
     pop edi
     pop ecx
-    retf32    
+    ret    
 read_udp_connection16   Endp
 
 read_udp_connection32   Proc far
     call read_udp_connection 
-    retf32    
+    ret    
 read_udp_connection32   Endp
 
 
@@ -1832,7 +1832,7 @@ start_wait_for_done:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 start_wait_for_connection Endp
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1867,7 +1867,7 @@ stop_wait_done:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 stop_wait_for_connection Endp
 
 
@@ -1884,7 +1884,7 @@ stop_wait_for_connection Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 clear_connection    PROC far
-    retf32
+    ret
 clear_connection Endp
 
 
@@ -1927,7 +1927,7 @@ is_idle_done:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 is_connection_idle Endp
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1973,7 +1973,7 @@ add_wait_done:
     pop eax
     pop es
     pop ds
-    retf32
+    ret
 add_wait_for_udp_connection     ENDP
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2196,7 +2196,7 @@ receive_free:
     pop ecx
     pop ebx
     pop eax
-    retf32
+    ret
 Receive Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2281,7 +2281,7 @@ ulcDone:
     pop ebx
     pop es
     pop ds
-    retf32
+    ret
 UdpListenCallback   Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2366,7 +2366,7 @@ culBufOk:
     pop eax
     pop es
     pop ds
-    retf32
+    ret
 create_udp_listen   Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2417,7 +2417,7 @@ get_udp_listen_size_done:
     pop ecx
     pop ebx
     pop ds  
-    retf32
+    ret
 get_udp_listen_size Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2468,7 +2468,7 @@ get_udp_listen_ip_done:
     pop ecx
     pop ebx
     pop ds  
-    retf32
+    ret
 get_udp_listen_ip Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2519,7 +2519,7 @@ get_udp_listen_port_done:
     pop ecx
     pop ebx
     pop ds  
-    retf32
+    ret
 get_udp_listen_port Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2596,12 +2596,12 @@ get_udp_listen_data16   Proc far
 ;
     pop edi
     pop ecx
-    retf32    
+    ret    
 get_udp_listen_data16   Endp
 
 get_udp_listen_data32   Proc far
     call get_udp_listen_data 
-    retf32    
+    ret    
 get_udp_listen_data32   Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2662,7 +2662,7 @@ clear_udp_listen_done:
     pop ebx
     pop es
     pop ds  
-    retf32
+    ret
 clear_udp_listen Endp
        
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2772,7 +2772,7 @@ close_udp_listen_done:
     popad
     pop es
     pop ds
-    retf32
+    ret
 close_udp_listen    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2817,7 +2817,7 @@ start_wait_for_listen_done:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 start_wait_for_listen Endp
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2852,7 +2852,7 @@ stop_wait_listen_done:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 stop_wait_for_listen Endp
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2867,7 +2867,7 @@ stop_wait_for_listen Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 clear_listen    PROC far
-    retf32
+    ret
 clear_listen Endp
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2909,7 +2909,7 @@ is_listen_idle_done:
     pop ebx
     pop eax
     pop ds
-    retf32
+    ret
 is_listen_idle Endp
     
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2955,7 +2955,7 @@ add_wait_listen_done:
     pop eax
     pop es
     pop ds
-    retf32
+    ret
 add_wait_for_udp_listen ENDP
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2972,7 +2972,7 @@ add_wait_for_udp_listen ENDP
 close_udp_socket_name DB 'Close Udp Socket', 0
 
 close_udp_socket    Proc far
-    retf32
+    ret
 close_udp_socket    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2995,7 +2995,7 @@ read_udp_socket_name DB 'Read Udp Socket', 0
 
 read_udp_socket    Proc far
     stc
-    retf32
+    ret
 read_udp_socket    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -3018,7 +3018,7 @@ write_udp_socket_name DB 'Write Udp Socket', 0
 
 write_udp_socket    Proc far
     stc
-    retf32
+    ret
 write_udp_socket    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -3036,7 +3036,7 @@ write_udp_socket    Endp
 start_read_udp_socket_name DB 'Start Read Udp Socket', 0
 
 start_read_udp_socket    Proc far
-    retf32
+    ret
 start_read_udp_socket    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -3053,7 +3053,7 @@ start_read_udp_socket    Endp
 stop_read_udp_socket_name DB 'Stop Read Udp Socket', 0
 
 stop_read_udp_socket    Proc far
-    retf32
+    ret
 stop_read_udp_socket    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -3072,7 +3072,7 @@ get_udp_socket_read_count_name DB 'Get Udp Socket Read Count', 0
 
 get_udp_socket_read_count    Proc far
     stc
-    retf32
+    ret
 get_udp_socket_read_count    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -3094,7 +3094,7 @@ connect_udp_socket_name  DB 'Connect Udp Socket', 0
 connect_udp_socket	Proc far
     xor ax,ax
     stc
-    retf32
+    ret
 connect_udp_socket	Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

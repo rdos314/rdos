@@ -1419,14 +1419,14 @@ UpdateReqServerIp       Endp
 ;       size-proc                   data-proc
 
 DiscReqOptTab:
-dro00 DW OFFSET ServReqMaskSize,    OFFSET ServReqMaskData
-dro01 DW OFFSET ServReqGwSize,      OFFSET ServReqGwData
-dro02 DW OFFSET ServReqDnsSize,     OFFSET ServReqDnsData
-dro03 DW OFFSET ServLeaseSize,      OFFSET ServLeaseData
-dro04 DW OFFSET ServReqIdSize,      OFFSET ServReqIdData
-dro05 DW OFFSET ServRenewSize,      OFFSET ServRenewData
-dro06 DW OFFSET ServRebindSize,     OFFSET ServRebindData
-dro07 DW -1
+dro00 DD OFFSET ServReqMaskSize,    OFFSET ServReqMaskData
+dro01 DD OFFSET ServReqGwSize,      OFFSET ServReqGwData
+dro02 DD OFFSET ServReqDnsSize,     OFFSET ServReqDnsData
+dro03 DD OFFSET ServLeaseSize,      OFFSET ServLeaseData
+dro04 DD OFFSET ServReqIdSize,      OFFSET ServReqIdData
+dro05 DD OFFSET ServRenewSize,      OFFSET ServRenewData
+dro06 DD OFFSET ServRebindSize,     OFFSET ServRebindData
+dro07 DD -1
 
 
 ReceiveDiscover Proc near
@@ -1584,13 +1584,13 @@ discover_not_relay:
     mov ebx,OFFSET DiscReqOptTab
 
 discover_req_size_loop:
-    mov ax,cs:[ebx]
-    cmp ax,-1
+    mov eax,cs:[ebx]
+    cmp eax,-1
     jz discover_req_size_ok
 ;
-    call word ptr cs:[ebx]
+    call dword ptr cs:[ebx]
     add edx,ecx
-    add ebx,4
+    add ebx,8
     jmp discover_req_size_loop
 
 discover_req_size_ok:
@@ -1649,12 +1649,12 @@ discover_req_options:
     mov ebx,OFFSET DiscReqOptTab
 
 discover_req_data_loop:
-    mov ax,cs:[ebx]
-    cmp ax,-1
+    mov eax,cs:[ebx]
+    cmp eax,-1
     jz discover_req_data_ok
 ;
-    call word ptr cs:[ebx+2]
-    add ebx,4
+    call dword ptr cs:[ebx+4]
+    add ebx,8
     jmp discover_req_data_loop
 
 discover_req_data_ok:
@@ -1752,14 +1752,14 @@ ReceiveRelayOffer Endp
 ;       size-proc                   data-proc
 
 ReqReqOptTab:
-rro00 DW OFFSET ServReqMaskSize,    OFFSET ServReqMaskData
-rro01 DW OFFSET ServReqGwSize,      OFFSET ServReqGwData
-rro02 DW OFFSET ServReqDnsSize,     OFFSET ServReqDnsData
-rro03 DW OFFSET ServLeaseSize,      OFFSET ServLeaseData
-rro04 DW OFFSET ServReqIdSize,      OFFSET ServReqIdData
-rro05 DW OFFSET ServRenewSize,      OFFSET ServRenewData
-rro06 DW OFFSET ServRebindSize,     OFFSET ServRebindData
-rro07 DW -1
+rro00 DD OFFSET ServReqMaskSize,    OFFSET ServReqMaskData
+rro01 DD OFFSET ServReqGwSize,      OFFSET ServReqGwData
+rro02 DD OFFSET ServReqDnsSize,     OFFSET ServReqDnsData
+rro03 DD OFFSET ServLeaseSize,      OFFSET ServLeaseData
+rro04 DD OFFSET ServReqIdSize,      OFFSET ServReqIdData
+rro05 DD OFFSET ServRenewSize,      OFFSET ServRenewData
+rro06 DD OFFSET ServRebindSize,     OFFSET ServRebindData
+rro07 DD -1
 
 ReceiveRequest  Proc near
     push ds
@@ -1850,13 +1850,13 @@ req_not_relay:
     mov ebx,OFFSET ReqReqOptTab
 
 req_req_size_loop:
-    mov ax,cs:[ebx]
-    cmp ax,-1
+    mov eax,cs:[ebx]
+    cmp eax,-1
     jz req_req_size_ok
 ;
-    call word ptr cs:[ebx]
+    call dword ptr cs:[ebx]
     add edx,ecx
-    add ebx,4
+    add ebx,8
     jmp req_req_size_loop
 
 req_req_size_ok:
@@ -1901,12 +1901,12 @@ req_req_size_ok:
     mov ebx,OFFSET ReqReqOptTab
 
 req_req_data_loop:
-    mov ax,cs:[ebx]
-    cmp ax,-1
+    mov eax,cs:[ebx]
+    cmp eax,-1
     jz req_req_data_ok
 ;
-    call word ptr cs:[ebx+2]
-    add ebx,4
+    call dword ptr cs:[ebx+4]
+    add ebx,8
     jmp req_req_data_loop
 
 req_req_data_ok:
@@ -2060,15 +2060,15 @@ ReceiveRelayNak Endp
     public ReceiveServerDhcp
 
 serv_receive_tab:
-sr00    DW OFFSET ReceiveError
-sr01    DW OFFSET ReceiveDiscover
-sr02    DW OFFSET ReceiveError
-sr03    DW OFFSET ReceiveRequest
-sr04    DW OFFSET ReceiveError
-sr05    DW OFFSET ReceiveError
-sr06    DW OFFSET ReceiveError
-sr07    DW OFFSET ReceiveError
-sr08    DW OFFSET ReceiveError
+sr00    DD OFFSET ReceiveError
+sr01    DD OFFSET ReceiveDiscover
+sr02    DD OFFSET ReceiveError
+sr03    DD OFFSET ReceiveRequest
+sr04    DD OFFSET ReceiveError
+sr05    DD OFFSET ReceiveError
+sr06    DD OFFSET ReceiveError
+sr07    DD OFFSET ReceiveError
+sr08    DD OFFSET ReceiveError
 
 ReceiveServerDhcp       Proc near
     push ds
@@ -2121,8 +2121,8 @@ receive_serv_ok:
     cmp ebx,8
     jae receive_serv_free
 ;
-    add ebx,ebx
-    call word ptr cs:[ebx].serv_receive_tab  
+    shl ebx,2
+    call dword ptr cs:[ebx].serv_receive_tab  
 
 receive_serv_free:
     pop ebx
@@ -2594,25 +2594,25 @@ DeclIpData      Endp
 ;       size-proc                   data-proc
 
 DiscOptTab:
-d00 DW OFFSET ClientSize,       OFFSET ClientData
-d01 DW OFFSET ParamSize,        OFFSET ParamData
-d02 DW OFFSET LeaseSize,        OFFSET LeaseData
-d03 DW OFFSET ReqIpSize,        OFFSET ReqIpData
-d04 DW OFFSET HostNameSize,     OFFSET HostNameData
-d05 DW -1
+d00 DD OFFSET ClientSize,       OFFSET ClientData
+d01 DD OFFSET ParamSize,        OFFSET ParamData
+d02 DD OFFSET LeaseSize,        OFFSET LeaseData
+d03 DD OFFSET ReqIpSize,        OFFSET ReqIpData
+d04 DD OFFSET HostNameSize,     OFFSET HostNameData
+d05 DD -1
 
 DhcpDiscover    Proc far
     mov edx,SIZE dhcp_header + 1
     mov ebx,OFFSET DiscOptTab
 
 dhcp_disc_size_loop:
-    mov ax,cs:[ebx]
-    cmp ax,-1
+    mov eax,cs:[ebx]
+    cmp eax,-1
     jz dhcp_disc_size_ok
 ;
-    call word ptr cs:[ebx]
+    call dword ptr cs:[ebx]
     add edx,ecx
-    add ebx,4
+    add ebx,8
     jmp dhcp_disc_size_loop
 
 dhcp_disc_size_ok:
@@ -2672,12 +2672,12 @@ dhcp_ident_ok:
     mov ebx,OFFSET DiscOptTab
 
 dhcp_disc_data_loop:
-    mov ax,cs:[ebx]
-    cmp ax,-1
+    mov eax,cs:[ebx]
+    cmp eax,-1
     jz dhcp_disc_data_ok
 ;
-    call word ptr cs:[ebx+2]
-    add ebx,4
+    call dword ptr cs:[ebx+4]
+    add ebx,8
     jmp dhcp_disc_data_loop
 
 dhcp_disc_data_ok:
@@ -2693,7 +2693,7 @@ dhcp_disc_fail:
     pop ecx
 
 dhcp_disc_done:
-    retf32
+    ret
 DhcpDiscover    Endp
 
 
@@ -2714,26 +2714,26 @@ DhcpDiscover    Endp
 ;       size-proc                   data-proc
 
 ReqOptTab:
-ro00 DW OFFSET ClientSize,          OFFSET ClientData
-ro01 DW OFFSET ParamSize,           OFFSET ParamData
-ro02 DW OFFSET LeaseSize,           OFFSET LeaseData
-ro03 DW OFFSET ReqIpSize,           OFFSET ReqIpData
-ro04 DW OFFSET ServerSize,          OFFSET ServerData
-ro05 DW OFFSET HostNameSize,        OFFSET HostNameData
-ro06 DW -1
+ro00 DD OFFSET ClientSize,          OFFSET ClientData
+ro01 DD OFFSET ParamSize,           OFFSET ParamData
+ro02 DD OFFSET LeaseSize,           OFFSET LeaseData
+ro03 DD OFFSET ReqIpSize,           OFFSET ReqIpData
+ro04 DD OFFSET ServerSize,          OFFSET ServerData
+ro05 DD OFFSET HostNameSize,        OFFSET HostNameData
+ro06 DD -1
 
 DhcpRequest     Proc far
     mov edx,SIZE dhcp_header + 1
     mov ebx,OFFSET ReqOptTab
 
 dhcp_req_size_loop:
-    mov ax,cs:[ebx]
-    cmp ax,-1
+    mov eax,cs:[ebx]
+    cmp eax,-1
     jz dhcp_req_size_ok
 ;
-    call word ptr cs:[ebx]
+    call dword ptr cs:[ebx]
     add edx,ecx
-    add ebx,4
+    add ebx,8
     jmp dhcp_req_size_loop
 
 dhcp_req_size_ok:
@@ -2801,12 +2801,12 @@ dhcp_req_header_ok:
     mov ebx,OFFSET ReqOptTab
 
 dhcp_req_data_loop:
-    mov ax,cs:[ebx]
-    cmp ax,-1
+    mov eax,cs:[ebx]
+    cmp eax,-1
     jz dhcp_req_data_ok
 ;
-    call word ptr cs:[ebx+2]
-    add ebx,4
+    call dword ptr cs:[ebx+4]
+    add ebx,8
     jmp dhcp_req_data_loop
 
 dhcp_req_data_ok:
@@ -2822,7 +2822,7 @@ dhcp_req_fail:
     pop ecx
 
 dhcp_req_done:
-    retf32
+    ret
 DhcpRequest     Endp
 
 
@@ -2843,23 +2843,23 @@ DhcpRequest     Endp
 ;       size-proc                   data-proc
 
 DeclOptTab:
-de00 DW OFFSET ClientSize,          OFFSET ClientData
-de01 DW OFFSET DeclIpSize,          OFFSET DeclIpData
-de02 DW OFFSET ServerSize,          OFFSET ServerData
-de03 DW -1
+de00 DD OFFSET ClientSize,          OFFSET ClientData
+de01 DD OFFSET DeclIpSize,          OFFSET DeclIpData
+de02 DD OFFSET ServerSize,          OFFSET ServerData
+de03 DD -1
 
 DhcpDecline     Proc far
     mov edx,SIZE dhcp_header + 1
     mov ebx,OFFSET DeclOptTab
 
 dhcp_decl_size_loop:
-    mov ax,cs:[ebx]
-    cmp ax,-1
+    mov eax,cs:[ebx]
+    cmp eax,-1
     jz dhcp_decl_size_ok
 ;
-    call word ptr cs:[ebx]
+    call dword ptr cs:[ebx]
     add edx,ecx
-    add ebx,4
+    add ebx,8
     jmp dhcp_decl_size_loop
 
 dhcp_decl_size_ok:
@@ -2911,12 +2911,12 @@ dhcp_decl_size_ok:
     mov ebx,OFFSET DeclOptTab
 
 dhcp_decl_data_loop:
-    mov ax,cs:[ebx]
-    cmp ax,-1
+    mov eax,cs:[ebx]
+    cmp eax,-1
     jz dhcp_decl_data_ok
 ;
-    call word ptr cs:[ebx+2]
-    add ebx,4
+    call dword ptr cs:[ebx+4]
+    add ebx,8
     jmp dhcp_decl_data_loop
 
 dhcp_decl_data_ok:
@@ -2926,7 +2926,7 @@ dhcp_decl_data_ok:
     pop edi
     pop ecx
     call SendDhcpBroadcast
-    retf32
+    ret
 DhcpDecline     Endp
 
 
@@ -2969,7 +2969,7 @@ add_dhcp_option Proc far
     pop eax
     pop es
     pop ds
-    retf32
+    ret
 add_dhcp_option Endp
 
 
@@ -3285,26 +3285,26 @@ ReceiveAck      Endp
     public ReceiveClientDhcp
 
 cl_receive_tab:
-cr00    DW OFFSET ReceiveError
-cr01    DW OFFSET ReceiveError
-cr02    DW OFFSET ReceiveOffer
-cr03    DW OFFSET ReceiveError
-cr04    DW OFFSET ReceiveError
-cr05    DW OFFSET ReceiveAck
-cr06    DW OFFSET ReceiveNak
-cr07    DW OFFSET ReceiveError
-cr08    DW OFFSET ReceiveError
+cr00    DD OFFSET ReceiveError
+cr01    DD OFFSET ReceiveError
+cr02    DD OFFSET ReceiveOffer
+cr03    DD OFFSET ReceiveError
+cr04    DD OFFSET ReceiveError
+cr05    DD OFFSET ReceiveAck
+cr06    DD OFFSET ReceiveNak
+cr07    DD OFFSET ReceiveError
+cr08    DD OFFSET ReceiveError
 
 rl_receive_tab:
-rr00    DW OFFSET ReceiveError
-rr01    DW OFFSET ReceiveError
-rr02    DW OFFSET ReceiveRelayOffer
-rr03    DW OFFSET ReceiveError
-rr04    DW OFFSET ReceiveError
-rr05    DW OFFSET ReceiveRelayAck
-rr06    DW OFFSET ReceiveRelayNak
-rr07    DW OFFSET ReceiveError
-rr08    DW OFFSET ReceiveError
+rr00    DD OFFSET ReceiveError
+rr01    DD OFFSET ReceiveError
+rr02    DD OFFSET ReceiveRelayOffer
+rr03    DD OFFSET ReceiveError
+rr04    DD OFFSET ReceiveError
+rr05    DD OFFSET ReceiveRelayAck
+rr06    DD OFFSET ReceiveRelayNak
+rr07    DD OFFSET ReceiveError
+rr08    DD OFFSET ReceiveError
 
 ReceiveClientDhcp       Proc near
     push ds
@@ -3355,8 +3355,8 @@ receive_cl_dest_ok:
     jc receive_cl_local
 
 receive_cl_relay:
-    add ebx,ebx
-    call word ptr cs:[ebx].rl_receive_tab    
+    shl ebx,2
+    call dword ptr cs:[ebx].rl_receive_tab    
     jmp receive_cl_free
 
 receive_cl_local:
@@ -3364,8 +3364,8 @@ receive_cl_local:
     cmp eax,es:[edi].dhcp_id
     jne receive_cl_check
 ;
-    add ebx,ebx
-    call word ptr cs:[ebx].cl_receive_tab    
+    shl ebx,2
+    call dword ptr cs:[ebx].cl_receive_tab    
     jmp receive_cl_free
 
 receive_cl_check:
@@ -3442,7 +3442,7 @@ define_lease_save:
 define_lease_done:
     pop eax
     pop ds
-    retf32
+    ret
 define_lease_time      Endp
 
         
@@ -3653,7 +3653,7 @@ dtWait:
     jmp dtRedo
 
 dtDone:
-    retf
+    Retf16                      ; kernel thread: 16-bit far return to do_terminate
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;       
@@ -3701,7 +3701,7 @@ gdeFail:
 
 gdeDone:
     pop ds
-    retf32
+    ret
 get_dhcp_entry Endp    
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
