@@ -25,7 +25,8 @@
 # The author of this program may be contacted at leif@rdos.net
 #
 # dns.c
-# Simple client-only DNS implementation
+# Simple client-only DNS implementation. Names ending in .local are
+# resolved with one-shot multicast DNS queries
 #
 ########################################################################*/
 
@@ -33,36 +34,17 @@
 
 #include "rdos.h"
 #include "rdosdev.h"
+#include "dnsmsg.h"
 #include "ipcache.h"
+#include "mdns.h"
 
 #define DNS_PORT            53
 #define DNS_TIMEOUT         2000
+#define MDNS_TIMEOUT        1000
 
-#define DNS_FLAG_RESPONSE   0x8000
-#define DNS_FLAG_RECURSION  0x0100
-
-#define DNS_TYPE_A          1
-#define DNS_TYPE_PTR        12
-#define DNS_CLASS_IN        1
-
-#define DNS_MAX_NAME        253
-#define DNS_MAX_LABEL       63
 #define DNS_MAX_SERVERS     4
-#define DNS_MAX_POINTERS    16
 
 #define UserGate_get_ppp_dns 0x3e 0x67 0x9a 89 0 0 0 3 0
-
-/* all fields are in network byte order */
-
-struct TDnsHeader
-{
-    unsigned short Id;
-    unsigned short Flags;
-    unsigned short QdCount;
-    unsigned short AnCount;
-    unsigned short NsCount;
-    unsigned short ArCount;
-};
 
 struct TDnsResult
 {
@@ -116,31 +98,6 @@ static struct TSpinlock IdLock;
 
 /*##########################################################################
 #
-#   Name       : GetBe16
-#
-#   Purpose....: Read big-endian 16-bit value
-#
-##########################################################################*/
-static int GetBe16(const unsigned char *p)
-{
-    return (p[0] << 8) | p[1];
-}
-
-/*##########################################################################
-#
-#   Name       : PutBe16
-#
-#   Purpose....: Write big-endian 16-bit value
-#
-##########################################################################*/
-static void PutBe16(unsigned char *p, int val)
-{
-    p[0] = (unsigned char)(val >> 8);
-    p[1] = (unsigned char)val;
-}
-
-/*##########################################################################
-#
 #   Name       : Extend16
 #
 #   Purpose....: Clear upper half of offset in pointer from 16-bit caller
@@ -185,47 +142,6 @@ static unsigned short NextId()
 
 /*##########################################################################
 #
-#   Name       : EncodeName
-#
-#   Purpose....: Encode dotted name as DNS labels
-#
-#   Returns....: Size of encoded name, 0 if invalid
-#
-##########################################################################*/
-static int EncodeName(unsigned char *buf, const char *name)
-{
-    unsigned char *start = buf;
-    const char *end;
-    int len;
-
-    while (*name)
-    {
-        end = name;
-        while (*end && *end != '.')
-            end++;
-
-        len = end - name;
-        if (len == 0 || len > DNS_MAX_LABEL)
-            return 0;
-
-        *buf++ = (unsigned char)len;
-        memcpy(buf, name, len);
-        buf += len;
-
-        name = end;
-        if (*name == '.')
-            name++;
-    }
-
-    if (buf == start)
-        return 0;
-
-    *buf++ = 0;
-    return buf - start;
-}
-
-/*##########################################################################
-#
 #   Name       : CreateQuery
 #
 #   Purpose....: Create DNS query for name
@@ -233,7 +149,7 @@ static int EncodeName(unsigned char *buf, const char *name)
 #   Returns....: Query, 0 if name is invalid
 #
 ##########################################################################*/
-static unsigned char *CreateQuery(const char *name, int type, int *size)
+static unsigned char *CreateQuery(const char *name, int type, int flags, int *size)
 {
     struct TDnsHeader *hdr;
     unsigned char *msg;
@@ -247,14 +163,12 @@ static unsigned char *CreateQuery(const char *name, int type, int *size)
     msg = (unsigned char *)RdosAllocateSmallGlobalMem(sizeof(struct TDnsHeader) + namelen + 2 + 4);
 
     hdr = (struct TDnsHeader *)msg;
+    memset(hdr, 0, sizeof(struct TDnsHeader));
     hdr->Id = NextId();
-    PutBe16((unsigned char *)&hdr->Flags, DNS_FLAG_RECURSION);
-    PutBe16((unsigned char *)&hdr->QdCount, 1);
-    hdr->AnCount = 0;
-    hdr->NsCount = 0;
-    hdr->ArCount = 0;
+    DnsPut16((unsigned char *)&hdr->Flags, flags);
+    DnsPut16((unsigned char *)&hdr->QdCount, 1);
 
-    pos = EncodeName(msg + sizeof(struct TDnsHeader), name);
+    pos = DnsEncodeName(msg + sizeof(struct TDnsHeader), name);
     if (pos == 0)
     {
         FreeBuf(msg);
@@ -262,8 +176,8 @@ static unsigned char *CreateQuery(const char *name, int type, int *size)
     }
 
     pos += sizeof(struct TDnsHeader);
-    PutBe16(msg + pos, type);
-    PutBe16(msg + pos + 2, DNS_CLASS_IN);
+    DnsPut16(msg + pos, type);
+    DnsPut16(msg + pos + 2, DNS_CLASS_IN);
     *size = pos + 4;
 
     return msg;
@@ -271,105 +185,9 @@ static unsigned char *CreateQuery(const char *name, int type, int *size)
 
 /*##########################################################################
 #
-#   Name       : SkipName
-#
-#   Purpose....: Skip encoded name in DNS message
-#
-#   Returns....: Position after name, -1 if invalid
-#
-##########################################################################*/
-static int SkipName(const unsigned char *msg, int size, int pos)
-{
-    int len;
-
-    while (pos < size)
-    {
-        len = msg[pos];
-
-        if ((len & 0xC0) == 0xC0)
-        {
-            if (pos + 2 > size)
-                return -1;
-            return pos + 2;
-        }
-
-        if (len & 0xC0)
-            return -1;
-
-        if (len == 0)
-            return pos + 1;
-
-        pos += len + 1;
-    }
-    return -1;
-}
-
-/*##########################################################################
-#
-#   Name       : ReadName
-#
-#   Purpose....: Decode (possibly compressed) name in DNS message
-#
-#   Returns....: Length of dotted name, -1 if invalid or too long
-#
-##########################################################################*/
-static int ReadName(const unsigned char *msg, int size, int pos, char *buf, int bufsize)
-{
-    int out = 0;
-    int pointers = 0;
-    int len;
-
-    for (;;)
-    {
-        if (pos >= size)
-            return -1;
-
-        len = msg[pos];
-
-        if ((len & 0xC0) == 0xC0)
-        {
-            if (pos + 2 > size || ++pointers > DNS_MAX_POINTERS)
-                return -1;
-            pos = ((len & 0x3F) << 8) | msg[pos + 1];
-            continue;
-        }
-
-        if (len & 0xC0)
-            return -1;
-
-        if (len == 0)
-            break;
-
-        if (pos + 1 + len > size)
-            return -1;
-
-        if (out)
-        {
-            if (out + 1 >= bufsize)
-                return -1;
-            buf[out++] = '.';
-        }
-
-        if (out + len >= bufsize)
-            return -1;
-
-        memcpy(buf + out, msg + pos + 1, len);
-        out += len;
-        pos += len + 1;
-    }
-
-    if (out >= bufsize)
-        return -1;
-
-    buf[out] = 0;
-    return out;
-}
-
-/*##########################################################################
-#
 #   Name       : FindAnswer
 #
-#   Purpose....: Validate DNS reply and find first answer of type
+#   Purpose....: Validate reply and find first answer of type
 #
 #   Returns....: TRUE if found (DataPos & DataLen set)
 #
@@ -391,32 +209,32 @@ static int FindAnswer(struct TDnsResult *res, unsigned short id, int type)
     if (hdr->Id != id)
         return 0;
 
-    if ((GetBe16((const unsigned char *)&hdr->Flags) & DNS_FLAG_RESPONSE) == 0)
+    if ((DnsGet16((const unsigned char *)&hdr->Flags) & DNS_FLAG_RESPONSE) == 0)
         return 0;
 
-    if (GetBe16((const unsigned char *)&hdr->QdCount) != 1)
+    if (DnsGet16((const unsigned char *)&hdr->QdCount) != 1)
         return 0;
 
-    count = GetBe16((const unsigned char *)&hdr->AnCount);
+    count = DnsGet16((const unsigned char *)&hdr->AnCount);
 
-    pos = SkipName(msg, size, sizeof(struct TDnsHeader));
+    pos = DnsSkipName(msg, size, sizeof(struct TDnsHeader));
     if (pos < 0 || pos + 4 > size)
         return 0;
 
-    if (GetBe16(msg + pos) != type || GetBe16(msg + pos + 2) != DNS_CLASS_IN)
+    if (DnsGet16(msg + pos) != type || (DnsGet16(msg + pos + 2) & DNS_CLASS_MASK) != DNS_CLASS_IN)
         return 0;
 
     pos += 4;
 
     while (count--)
     {
-        pos = SkipName(msg, size, pos);
+        pos = DnsSkipName(msg, size, pos);
         if (pos < 0 || pos + 10 > size)
             return 0;
 
-        atype = GetBe16(msg + pos);
-        aclass = GetBe16(msg + pos + 2);
-        len = GetBe16(msg + pos + 8);
+        atype = DnsGet16(msg + pos);
+        aclass = DnsGet16(msg + pos + 2) & DNS_CLASS_MASK;
+        len = DnsGet16(msg + pos + 8);
         pos += 10;
 
         if (pos + len > size)
@@ -467,35 +285,86 @@ static int GetServers(long *servers)
 
 /*##########################################################################
 #
-#   Name       : Query
+#   Name       : QueryServer
 #
-#   Purpose....: Send query to DNS servers until one answers
+#   Purpose....: Send query to one server
 #
 #   Returns....: TRUE if answered. Caller must free res->Msg
 #
 ##########################################################################*/
-static int Query(unsigned char *req, int size, int type, struct TDnsResult *res)
+static int QueryServer(long server, int port, long timeout, unsigned char *req, int size, int type, struct TDnsResult *res)
 {
-    long servers[DNS_MAX_SERVERS];
     unsigned short id = ((struct TDnsHeader *)req)->Id;
-    int count;
-    int i;
 
-    count = GetServers(servers);
+    res->Size = UdpQuery(timeout, (short)port, server, req, size, &res->Msg);
 
-    for (i = 0; i < count; i++)
+    if (res->Size)
     {
-        res->Size = UdpQuery(DNS_TIMEOUT, DNS_PORT, servers[i], req, size, &res->Msg);
+        if (FindAnswer(res, id, type))
+            return 1;
 
-        if (res->Size)
-        {
-            if (FindAnswer(res, id, type))
-                return 1;
-
-            FreeBuf(res->Msg);
-        }
+        FreeBuf(res->Msg);
     }
     return 0;
+}
+
+/*##########################################################################
+#
+#   Name       : QueryDns
+#
+#   Purpose....: Query DNS servers until one answers
+#
+#   Returns....: TRUE if answered. Caller must free res->Msg
+#
+##########################################################################*/
+static int QueryDns(const char *name, int type, struct TDnsResult *res)
+{
+    long servers[DNS_MAX_SERVERS];
+    unsigned char *req;
+    int count;
+    int size;
+    int i;
+    int ok = 0;
+
+    count = GetServers(servers);
+    if (!count)
+        return 0;
+
+    req = CreateQuery(name, type, DNS_FLAG_RECURSION, &size);
+    if (!req)
+        return 0;
+
+    for (i = 0; i < count && !ok; i++)
+        ok = QueryServer(servers[i], DNS_PORT, DNS_TIMEOUT, req, size, type, res);
+
+    FreeBuf(req);
+    return ok;
+}
+
+/*##########################################################################
+#
+#   Name       : QueryMdns
+#
+#   Purpose....: Send one-shot mDNS query. Responders answer by unicast
+#                since the query isn't sent from port 5353
+#
+#   Returns....: TRUE if answered. Caller must free res->Msg
+#
+##########################################################################*/
+static int QueryMdns(const char *name, int type, struct TDnsResult *res)
+{
+    unsigned char *req;
+    int size;
+    int ok;
+
+    req = CreateQuery(name, type, 0, &size);
+    if (!req)
+        return 0;
+
+    ok = QueryServer(MDNS_GROUP, MDNS_PORT, MDNS_TIMEOUT, req, size, type, res);
+
+    FreeBuf(req);
+    return ok;
 }
 
 /*##########################################################################
@@ -510,9 +379,8 @@ static int Query(unsigned char *req, int size, int type, struct TDnsResult *res)
 static int NameToIp(const char *name, long *ip)
 {
     struct TDnsResult res;
-    unsigned char *req;
-    int size;
-    int ok = 0;
+    char local[DNS_MAX_LABEL + 8];
+    int ok;
 
     *ip = CacheFindIpByName(name);
     if (*ip)
@@ -521,53 +389,35 @@ static int NameToIp(const char *name, long *ip)
     if (GetHostNameSize(name) == 0)
         return 0;
 
-    req = CreateQuery(name, DNS_TYPE_A, &size);
-    if (!req)
+    if (MdnsIsLocalName(name))
+    {
+        if (MdnsGetLocalName(local, sizeof(local)) && DnsSameName(name, local))
+        {
+            *ip = MdnsGetMyIp();
+            return *ip != 0;
+        }
+
+        ok = QueryMdns(name, DNS_TYPE_A, &res);
+    }
+    else
+        ok = QueryDns(name, DNS_TYPE_A, &res);
+
+    if (!ok)
         return 0;
 
-    if (Query(req, size, DNS_TYPE_A, &res))
-    {
-        if (res.DataLen == 4)
-        {
-            memcpy(ip, res.Msg + res.DataPos, 4);
-            ok = 1;
-        }
-        FreeBuf(res.Msg);
-    }
+    memcpy(ip, res.Msg + res.DataPos, 4);
+    FreeBuf(res.Msg);
 
-    FreeBuf(req);
-
-    if (ok)
-        DefineHostByName(*ip, name);
-
-    return ok;
-}
-
-/*##########################################################################
-#
-#   Name       : AppendNum
-#
-#   Purpose....: Append decimal number 0..255
-#
-##########################################################################*/
-static char *AppendNum(char *p, int val)
-{
-    if (val >= 100)
-        *p++ = (char)('0' + val / 100);
-
-    if (val >= 10)
-        *p++ = (char)('0' + val / 10 % 10);
-
-    *p++ = (char)('0' + val % 10);
-    *p++ = '.';
-    return p;
+    DefineHostByName(*ip, name);
+    return 1;
 }
 
 /*##########################################################################
 #
 #   Name       : IpToName
 #
-#   Purpose....: Convert IP address to host name
+#   Purpose....: Convert IP address to host name. Tries DNS first,
+#                then mDNS
 #
 #   Returns....: Bytes copied to buf, -1 if not found
 #
@@ -575,37 +425,24 @@ static char *AppendNum(char *p, int val)
 static int IpToName(long ip, char *buf, int size)
 {
     struct TDnsResult res;
-    const unsigned char *octet = (const unsigned char *)&ip;
-    char revname[32];
-    char *p;
-    unsigned char *req;
-    int reqsize;
-    int len = -1;
+    char revname[DNS_REVERSE_SIZE];
+    int len;
 
     len = CacheGetNameByIp(ip, buf, size);
     if (len >= 0)
         return len;
 
-    p = revname;
-    p = AppendNum(p, octet[3]);
-    p = AppendNum(p, octet[2]);
-    p = AppendNum(p, octet[1]);
-    p = AppendNum(p, octet[0]);
-    strcpy(p, "in-addr.arpa");
+    DnsReverseName(ip, revname);
 
-    req = CreateQuery(revname, DNS_TYPE_PTR, &reqsize);
-    if (!req)
-        return -1;
+    if (!QueryDns(revname, DNS_TYPE_PTR, &res))
+        if (!QueryMdns(revname, DNS_TYPE_PTR, &res))
+            return -1;
 
-    if (Query(req, reqsize, DNS_TYPE_PTR, &res))
-    {
-        len = ReadName(res.Msg, res.Size, res.DataPos, buf, size);
-        if (len >= 0)
-            len++;
-        FreeBuf(res.Msg);
-    }
+    len = DnsReadName(res.Msg, res.Size, res.DataPos, buf, size);
+    if (len >= 0)
+        len++;
 
-    FreeBuf(req);
+    FreeBuf(res.Msg);
     return len;
 }
 

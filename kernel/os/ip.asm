@@ -43,6 +43,7 @@ INCLUDE udp.inc
     extrn init_task_dhcp:near
     extrn InitTaskCache:far
     extrn InitTaskDns:far
+    extrn InitTaskMdns:far
     extrn init_task_icmp:near
     extrn init_task_udp:near
     extrn init_task_ntp:near
@@ -73,6 +74,7 @@ reroute_ip          DD ?
 ip_handle               DW ?
 curr_id             DW ?
 host_name_sel       DW ?
+host_env_sel        DW ?
 protocol_count      DW ?
 protocol_arr        DW 16 DUP(?)
 dhcp_no_netmask     DB ?
@@ -1695,6 +1697,28 @@ get_host_name      Proc near
     ret
 get_host_name  Endp    
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;           NAME:           get_env_host_name
+;
+;           description:    Get host name from HOST environment variable
+;
+;           RETURNS:        AX  Host name sel, 0 if HOST is not defined
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+    public get_env_host_name
+
+get_env_host_name      Proc near
+    push es
+    mov ax,SEG data
+    mov es,ax
+    mov ax,es:host_env_sel
+    pop es
+    ret
+get_env_host_name  Endp
+
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2524,7 +2548,13 @@ init_tasking    Proc far
 ;
     mov edi,OFFSET host_name
     call GetEnvStr
-    jnc iHostOk
+    mov ds:host_env_sel,0
+    jc iHostDefault
+;
+    mov ds:host_env_sel,ax
+    jmp iHostOk
+
+iHostDefault:
 ;
     push ds
     push es
@@ -2575,6 +2605,7 @@ iMaskDone:
     call InitTaskDns
     call init_task_icmp
     call init_task_udp
+    call InitTaskMdns
     call init_task_ntp
     call init_task_tcp
     call init_task_syslog
@@ -2721,6 +2752,7 @@ InitIp_    PROC near
     mov ds:my_ip,0
     mov ds:bc_ip,0
     mov ds:host_name_sel,0
+    mov ds:host_env_sel,0
     mov esi,OFFSET my_ip
     mov edi,OFFSET receive
     RegisterNetProtocol
