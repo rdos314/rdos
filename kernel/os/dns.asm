@@ -391,7 +391,7 @@ name_to_ip_ppp_second:
     GetPppDns
     mov bx,53
     mov eax,2000
-    push cx
+    push ecx
     or edx,edx
     jz name_to_ip_fail
 ;

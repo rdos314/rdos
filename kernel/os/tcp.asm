@@ -112,8 +112,8 @@ CheckConnectionList     Proc near
     pushad
 ;    
     xor cx,cx
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     mov ax,ds:ConnectionList
     or ax,ax
     jz cclCheck
@@ -126,8 +126,8 @@ cclLoop:
     jnz cclLoop
 
 cclCheck:
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
 ;
     cmp cx,ds:ConnectionCount
     je cclDone
@@ -158,8 +158,8 @@ AllocatePort    Proc near
     push ecx
     push edx
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
 
 allocate_port_loop:
     GetSystemTime
@@ -173,11 +173,11 @@ allocate_port_loop:
     mov ax,dx
     mov ds:LastPort,ax
 ;       
-    mov bx,ax
-    shr bx,3
-    add bx,OFFSET PortMap
+    movzx ebx,ax
+    shr ebx,3
+    add ebx,OFFSET PortMap
     and ax,7
-    btr [bx],ax
+    btr [ebx],ax
     jnc allocate_port_loop
 ;
     mov si,800h
@@ -205,22 +205,24 @@ AllocatePort    Endp
 
 FreePort    Proc near
     push ds
-    push ax
+    push eax
+    push ebx
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     mov ax,si
     sub ax,800h
     jc free_port_done
-;       
-    mov bx,ax
-    shr bx,3
-    add bx,OFFSET PortMap
+;
+    movzx ebx,ax
+    shr ebx,3
+    add ebx,OFFSET PortMap
     and ax,7
-    bts [bx],ax
+    bts [ebx],ax
 
 free_port_done:
-    pop ax
+    pop ebx
+    pop eax
     pop ds
     ret
 FreePort    Endp
@@ -233,9 +235,9 @@ FreePort    Endp
 ;
 ;           DESCRIPTION:    Calculate checksum for TCP
 ;
-;           PARAMETERS:         AX          Checksum in
-;                           CX          Size of data
-;                           ES:DI   Data
+;           PARAMETERS:     AX          Checksum in
+;                           ECX         Size of data
+;                           ES:EDI      Data
 ;
 ;           RETURNS:        AX          Checksum ut
 ;
@@ -243,15 +245,15 @@ FreePort    Endp
 
 CalcChecksum    Proc near
     push ds
-    push cx
-    push dx
-    push si
+    push ecx
+    push edx
+    push esi
 ;
-    mov si,es
-    mov ds,si
-    mov si,di
+    mov esi,es
+    mov ds,esi
+    mov esi,edi
     mov dx,ax
-    shr cx,1
+    shr ecx,1
     pushf
     clc
 checksum_loop:
@@ -270,9 +272,9 @@ checksum_loop:
 calc_checksum_done:
     mov ax,dx
 ;
-    pop si
-    pop dx
-    pop cx
+    pop esi
+    pop edx
+    pop ecx
     pop ds
     ret
 CalcChecksum    Endp
@@ -318,13 +320,13 @@ GetIss  Endp
 ;       Parameters:         DS          connection selector
 ;                       ECX         size of data portion
 ;
-;       Returns:        ES:DI   segment
+;       Returns:        ES:EDI  segment
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 CreateSegment   Proc near
-    push ax
-    push bx
+    push eax
+    push ebx
     push ecx
     push edx
     push esi
@@ -343,26 +345,26 @@ CreateSegment   Proc near
 ;
     mov ax,ds:tcp_port
     xchg al,ah
-    mov es:[di].tcp_source,ax
+    mov es:[edi].tcp_source,ax
     mov ax,ds:tcp_remote_port
     xchg al,ah
-    mov es:[di].tcp_dest,ax
-    mov es:[di].tcp_seq,0
-    mov es:[di].tcp_ack,0
-    mov es:[di].tcp_header_len,50h
-    mov es:[di].tcp_flags,0
+    mov es:[edi].tcp_dest,ax
+    mov es:[edi].tcp_seq,0
+    mov es:[edi].tcp_ack,0
+    mov es:[edi].tcp_header_len,50h
+    mov es:[edi].tcp_flags,0
     mov ax,ds:tcp_rcv_wnd
     xchg al,ah
-    mov es:[di].tcp_window,ax
-    mov es:[di].tcp_urgent,0
+    mov es:[edi].tcp_window,ax
+    mov es:[edi].tcp_urgent,0
     clc
 
 csDone:
     pop esi
     pop edx
     pop ecx
-    pop bx
-    pop ax
+    pop ebx
+    pop eax
     ret
 CreateSegment   Endp
 
@@ -374,30 +376,31 @@ CreateSegment   Endp
 ;       Purpose:        Send a tcp segment
 ;
 ;       Parameters:         DS          connection selector
-;                       ES:DI   TCP data
+;                       ES:EDI TCP data
 ;                       ECX         size of data portion
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 SendSegment     Proc near
-    push ax
-    push cx
+    push eax
+    push ecx
 ;
     mov ax,ds:tcp_checksum_base
-    add cx,SIZE tcp_header
+    movzx ecx,cx
+    add ecx,SIZE tcp_header
     xchg cl,ch
     add ax,cx
     adc ax,0
     adc ax,0
     xchg cl,ch
-    mov es:[di].tcp_checksum,0
+    mov es:[edi].tcp_checksum,0
     call CalcChecksum
     not ax
-    mov es:[di].tcp_checksum,ax
+    mov es:[edi].tcp_checksum,ax
     SendIp
 ;
-    pop cx
-    pop ax
+    pop ecx
+    pop eax
     ret
 SendSegment     Endp
 
@@ -416,7 +419,7 @@ SendSegment     Endp
 
 CreateBuffer    Proc near
     push es
-    push bx
+    push ebx
     push ecx
     push edx
     push esi
@@ -465,7 +468,7 @@ cbAlias:
     pop esi
     pop edx
     pop ecx
-    pop bx
+    pop ebx
     pop es
     ret
 CreateBuffer    Endp
@@ -484,7 +487,7 @@ CreateBuffer    Endp
 FreeBuffer    Proc near
     push es
     push eax
-    push bx
+    push ebx
     push ecx
     push edx
 ;
@@ -511,7 +514,7 @@ fbAlias:
 ;    
     pop edx
     pop ecx
-    pop bx
+    pop ebx
     pop eax
     pop es
     ret
@@ -534,7 +537,7 @@ FreeBuffer    Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 CopyFromBuffer    Proc near
-    push cx
+    push ecx
 ;
     cmp cx,10h
     jb cfbSmall
@@ -542,10 +545,10 @@ CopyFromBuffer    Proc near
     push esi
     movzx ecx,cx
     movzx esi,bx
-    push cx
+    push ecx
     shr cx,2
     rep movs dword ptr es:[edi],fs:[esi]
-    pop cx
+    pop ecx
     and cx,3
     rep movs byte ptr es:[edi],fs:[esi]
     mov bx,si
@@ -559,26 +562,31 @@ CopyFromBuffer    Proc near
 cfbSmall:
     or cx,cx
     jz cfbDone
-;    
+;
     push eax
+    push esi
+    movzx ecx,cx
+    movzx esi,bx
 
 cfbLoop:
-    mov al,fs:[bx]
+    mov al,fs:[esi]
     mov es:[edi],al
-    inc bx
+    inc esi
     inc edi
-    cmp bx,ds:tcp_buffer_size
+    cmp si,ds:tcp_buffer_size
     jnz cfbWrapDone
-    
-    xor bx,bx
-    
+
+    xor esi,esi
+
 cfbWrapDone:
     loop cfbLoop
-;       
+;
+    mov bx,si
+    pop esi
     pop eax
 
 cfbDone:
-    pop cx
+    pop ecx
     ret
 CopyFromBuffer  Endp
 
@@ -601,7 +609,7 @@ CopyFromBuffer  Endp
 
 CopyToBuffer    Proc near
     push eax
-    push cx
+    push ecx
 ;
     cmp cx,10h
     jb ctbSmall
@@ -612,15 +620,15 @@ CopyToBuffer    Proc near
 ;    
     movzx edi,bx
     movzx ecx,cx
-    mov ax,es
-    mov ds,ax
-    mov ax,fs
-    mov es,ax
+    mov eax,es
+    mov ds,eax
+    mov eax,fs
+    mov es,eax
 ;
-    push cx
+    push ecx
     shr cx,2
     rep movs dword ptr es:[edi],ds:[esi]
-    pop cx
+    pop ecx
     and cx,3
     rep movs byte ptr es:[edi],ds:[esi]
     mov bx,di
@@ -637,23 +645,30 @@ CopyToBuffer    Proc near
 
 ctbSmall:
     or cx,cx
-    jz ctbDone    
+    jz ctbDone
+;
+    push edi
+    movzx ecx,cx
+    movzx edi,bx
 
 ctbLoop:
     mov al,es:[esi]
-    mov fs:[bx],al
-    inc bx
+    mov fs:[edi],al
+    inc edi
     inc esi
-    cmp bx,ds:tcp_buffer_size
+    cmp di,ds:tcp_buffer_size
     jnz ctbWrapDone
 ;
-    xor bx,bx
-    
+    xor edi,edi
+
 ctbWrapDone:
     loop ctbLoop
+;
+    mov bx,di
+    pop edi
 
 ctbDone:
-    pop cx
+    pop ecx
     pop eax
     ret
 CopyToBuffer    Endp    
@@ -677,7 +692,7 @@ CopyToBuffer    Endp
 
 CreateConnection    Proc near
     push es
-    push ax
+    push eax
     push ecx
     push edx
 ;
@@ -730,13 +745,13 @@ CreateConnection    Proc near
     mov es:tcp_send_head,0
     mov es:tcp_send_tail,0
 ;       
-    mov ax,es
-    mov ds,ax
+    mov eax,es
+    mov ds,eax
     InitSection ds:tcp_section
     EnterSection ds:tcp_section
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:ListSection
     mov dx,ds:ConnectionList
     mov es:tcp_next,dx
@@ -744,8 +759,8 @@ CreateConnection    Proc near
     inc ds:ConnectionCount
     call CheckConnectionList
     LeaveSection ds:ListSection
-    mov ax,es
-    mov ds,ax
+    mov eax,es
+    mov ds,eax
     call GetIss
 ;
     GetIpAddress
@@ -761,14 +776,14 @@ CreateConnection    Proc near
     adc dx,0
     mov ds:tcp_checksum_base,dx
 ;
-    mov ax,SEG data
-    mov es,ax
+    mov eax,SEG data
+    mov es,eax
     mov bx,es:TcpThread
     Signal
 ;
     pop edx
     pop ecx
-    pop ax
+    pop eax
     pop es
     ret
 CreateConnection    Endp
@@ -787,8 +802,8 @@ CreateConnection    Endp
 
 DeleteConnection    Proc near
     push es
-    push ax
-    push bx
+    push eax
+    push ebx
     push ecx
     push edx
     push esi
@@ -803,11 +818,11 @@ DeleteConnection    Proc near
     call FreeBuffer
 ;
     mov dx,ds:tcp_next
-    mov bx,ds
-    mov es,bx
+    mov ebx,ds
+    mov es,ebx
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
 ;
     mov ax,ds:ConnectionList
     cmp ax,bx
@@ -832,13 +847,13 @@ delete_connect_loop:
     mov ds,cx
     mov ds:tcp_next,ax
 ;       
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     dec ds:ConnectionCount
 
 delete_connect_unlinked:
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     RequestSpinlock ds:ConnSpinlock
     ReleaseSpinlock ds:ConnSpinlock
     call CheckConnectionList       
@@ -847,8 +862,8 @@ delete_connect_unlinked:
     pop esi
     pop edx
     pop ecx
-    pop bx
-    pop ax
+    pop ebx
+    pop eax
     pop es
     ret
 DeleteConnection    Endp
@@ -871,10 +886,10 @@ DeleteConnection    Endp
 
 FindConnection  Proc near
     push es
-    push ax
+    push eax
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:ListSection
     mov ax,ds:ConnectionList
 
@@ -899,29 +914,29 @@ find_connection_fail:
 
 find_connection_ok:
     mov ax,es
-    push ax
+    push es
     mov ds,ax
     EnterSection ds:tcp_section
     test ds:tcp_pending,FLAG_DELETE_NET
     jz find_connection_not_deleted
 ;
-    pop ax
+    pop es
     LeaveSection ds:tcp_section
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     LeaveSection ds:ListSection
     stc
     jmp find_connection_done
 
 find_connection_not_deleted:
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     LeaveSection ds:ListSection
     pop ds
     clc
 
 find_connection_done:
-    pop ax
+    pop eax
     pop es
     ret
 FindConnection  Endp
@@ -943,10 +958,10 @@ FindConnection  Endp
 
 FindWildConnection      Proc near
     push es
-    push ax
+    push eax
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:ListSection
     mov ax,ds:ConnectionList
 
@@ -973,29 +988,29 @@ find_wild_connection_fail:
 
 find_wild_connection_ok:
     mov ax,es
-    push ax
+    push es
     mov ds,ax
     EnterSection ds:tcp_section
     test ds:tcp_pending,FLAG_DELETE_NET
     jz find_wild_connection_not_deleted
 ;
-    pop ax
+    pop es
     LeaveSection ds:tcp_section
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     LeaveSection ds:ListSection
     stc
     jmp find_wild_connection_done
 
 find_wild_connection_not_deleted:
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     LeaveSection ds:ListSection
     pop ds
     clc
 
 find_wild_connection_done:
-    pop ax
+    pop eax
     pop es
     ret
 FindWildConnection      Endp
@@ -1017,18 +1032,18 @@ FindWildConnection      Endp
 
 CreateListen    Proc near
     push es
-    push dx
+    push edx
 ;
     push eax
     mov eax,SIZE tcp_listen
     AllocateSmallGlobalMem
     pop eax
 ;       
-    push si
-    mov si,es
-    mov ds,si
+    push esi
+    mov esi,es
+    mov ds,esi
     InitSection ds:tcp_listen_section
-    pop si
+    pop esi
 ;       
     mov es:tcp_listen_port,si
     mov es:tcp_listen_max_conn,ax
@@ -1036,17 +1051,17 @@ CreateListen    Proc near
     mov es:tcp_listen_buffer_size,ecx
     mov es:tcp_listen_list,0
     mov es:tcp_listen_wait,0
-    mov dx,SEG data
-    mov ds,dx
+    mov edx,SEG data
+    mov ds,edx
     EnterSection ds:ListSection
     mov dx,ds:ListenList
     mov es:tcp_listen_next,dx
     mov ds:ListenList,es
     LeaveSection ds:ListSection
-    mov dx,es
-    mov ds,dx
+    mov edx,es
+    mov ds,edx
 ;
-    pop dx
+    pop edx
     pop es
     ret 
 CreateListen    Endp
@@ -1065,17 +1080,17 @@ CreateListen    Endp
 
 DeleteListen    Proc near
     push es
-    push ax
-    push bx
+    push eax
+    push ebx
     push ecx
     push edx
 ;
     mov dx,ds:tcp_listen_next
-    mov bx,ds
-    mov es,bx
+    mov ebx,ds
+    mov es,ebx
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:ListSection
 ;       
     mov ax,ds:ListenList
@@ -1114,23 +1129,23 @@ delete_listen_connections:
     call FreeBuffer
 ;
     push es
-    mov ax,ds
-    mov es,ax
+    mov eax,ds
+    mov es,eax
     mov ds,dx
     FreeMem
     pop es
     jmp delete_listen_connections    
 
 delete_listen_unlinked:
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     LeaveSection ds:ListSection
     FreeMem
 ;
     pop edx
     pop ecx
-    pop bx
-    pop ax
+    pop ebx
+    pop eax
     pop es
     ret
 DeleteListen    Endp
@@ -1151,10 +1166,10 @@ DeleteListen    Endp
 
 FindListen      Proc near
     push es
-    push ax
+    push eax
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:ListSection
     mov ax,ds:ListenList
 
@@ -1175,12 +1190,12 @@ find_listen_fail:
 
 find_listen_ok:
     LeaveSection ds:ListSection
-    mov ax,es
-    mov ds,ax
+    mov eax,es
+    mov ds,eax
     clc
 
 find_listen_done:
-    pop ax
+    pop eax
     pop es
     ret
 FindListen      Endp
@@ -1366,7 +1381,7 @@ SetSendTimeout  Endp
 
 SendAck Proc near
     push es
-    push di
+    push edi
 ;
     mov ds:tcp_send_timeout,0
     and ds:tcp_pending,NOT FLAG_DELAY_ACK
@@ -1378,26 +1393,26 @@ SendAck Proc near
     call CreateSegment
     jc send_ack_done
 ;
-    mov es:[di].tcp_flags, ACK
+    mov es:[edi].tcp_flags, ACK
     mov eax,ds:tcp_send_next
     Reverse
-    mov es:[di].tcp_seq,eax
+    mov es:[edi].tcp_seq,eax
     mov eax,ds:tcp_rcv_next
     Reverse
-    mov es:[di].tcp_ack,eax
+    mov es:[edi].tcp_ack,eax
     test ds:tcp_pending,FLAG_CLOSING
     jz send_ack_no_fin
 ;
     and ds:tcp_pending,NOT FLAG_CLOSING
     inc ds:tcp_send_next
-    mov es:[di].tcp_flags, ACK OR FIN
+    mov es:[edi].tcp_flags, ACK OR FIN
 
 send_ack_no_fin:
     test ds:tcp_pending,FLAG_SEND_PUSH
     jz send_ack_no_push
 ;
     and ds:tcp_pending, NOT FLAG_SEND_PUSH
-    or es:[di].tcp_flags, PSH
+    or es:[edi].tcp_flags, PSH
 
 send_ack_no_push:
     call SendSegment
@@ -1443,13 +1458,13 @@ send_ack_size_ok:
     call CreateSegment
     jc send_ack_done
 ;
-    mov es:[di].tcp_flags, ACK
+    mov es:[edi].tcp_flags, ACK
     mov eax,ds:tcp_send_next
     Reverse
-    mov es:[di].tcp_seq,eax
+    mov es:[edi].tcp_seq,eax
     mov eax,ds:tcp_rcv_next
     Reverse
-    mov es:[di].tcp_ack,eax
+    mov es:[edi].tcp_ack,eax
     add ds:tcp_send_next,ecx
 ;
     test ds:tcp_pending,FLAG_CLOSING
@@ -1460,7 +1475,7 @@ send_ack_size_ok:
 ;
     and ds:tcp_pending,NOT FLAG_CLOSING
     inc ds:tcp_send_next
-    mov es:[di].tcp_flags, ACK OR FIN
+    mov es:[edi].tcp_flags, ACK OR FIN
 
 send_ack_data_no_fin:
     cmp cx,ds:tcp_send_count
@@ -1470,32 +1485,31 @@ send_ack_data_no_fin:
     jz send_ack_data_no_push
 ;
     and ds:tcp_pending, NOT FLAG_SEND_PUSH
-    or es:[di].tcp_flags, PSH
+    or es:[edi].tcp_flags, PSH
 
 send_ack_data_no_push:
     push fs
-    push cx
-    push di
+    push ecx
+    push edi
 ;
-    add di,SIZE tcp_header
+    add edi,SIZE tcp_header
     mov fs,ds:tcp_send_buffer
     or cx,cx
     jz send_ack_do
 ;
-    movzx edi,di
     sub ds:tcp_send_count,cx
     mov bx,ds:tcp_send_head
     call CopyFromBuffer
     mov ds:tcp_send_head,bx
 
 send_ack_do:
-    pop di
-    pop cx
+    pop edi
+    pop ecx
     pop fs
     call SendSegment
 
 send_ack_done:
-    pop di
+    pop edi
     pop es
     ret
 SendAck Endp
@@ -1593,10 +1607,10 @@ RetransmitSynSent       Proc near
     call CreateSegment
     jc rssDone
 ;       
-    mov es:[di].tcp_flags, SYN
+    mov es:[edi].tcp_flags, SYN
     mov eax,ds:tcp_iss
     Reverse
-    mov es:[di].tcp_seq,eax
+    mov es:[edi].tcp_seq,eax
     call SendSegment
 
 rssDone:
@@ -1622,13 +1636,13 @@ RetransmitSynRcvd       Proc near
     call CreateSegment
     jc rsrDone
 ;
-    mov es:[di].tcp_flags, SYN OR ACK
+    mov es:[edi].tcp_flags, SYN OR ACK
     mov eax,ds:tcp_iss
     Reverse
-    mov es:[di].tcp_seq,eax
+    mov es:[edi].tcp_seq,eax
     mov eax,ds:tcp_rcv_next
     Reverse
-    mov es:[di].tcp_ack,eax
+    mov es:[edi].tcp_ack,eax
     call SendSegment
 
 rsrDone:
@@ -1659,7 +1673,7 @@ retrans_data_mtu_ok:
     call CreateSegment
     jc retrans_data_done
 ;
-    mov es:[di].tcp_flags, ACK
+    mov es:[edi].tcp_flags, ACK
 ;
     test ds:tcp_pending,FLAG_CLOSING
     jz retrans_data_no_fin
@@ -1673,21 +1687,21 @@ retrans_data_mtu_ok:
     cmp eax,ecx
     jne retrans_data_no_fin
 ;
-    mov es:[di].tcp_flags, ACK OR FIN
+    mov es:[edi].tcp_flags, ACK OR FIN
 
 retrans_data_no_fin:
     mov eax,ds:tcp_send_una
     Reverse
-    mov es:[di].tcp_seq,eax
+    mov es:[edi].tcp_seq,eax
     mov eax,ds:tcp_rcv_next
     Reverse
-    mov es:[di].tcp_ack,eax
+    mov es:[edi].tcp_ack,eax
 ;
     push fs
-    push cx
-    push di
+    push ecx
+    push edi
 ;
-    add di,SIZE tcp_header
+    add edi,SIZE tcp_header
     mov fs,ds:tcp_send_buffer
     mov bx,ds:tcp_send_head
     mov eax,ds:tcp_send_next
@@ -1701,12 +1715,11 @@ retrans_data_copy:
     or cx,cx
     jz retrans_data_do
 ;
-    movzx edi,di
     call CopyFromBuffer
 
 retrans_data_do:
-    pop di
-    pop cx
+    pop edi
+    pop ecx
     pop fs
     call SendSegment
 
@@ -1738,8 +1751,8 @@ rt8 DW OFFSET IgnoreDummy
 
 Retransmit      Proc near
     push es
-    push cx
-    push di
+    push ecx
+    push edi
 ;
     test ds:tcp_pending,FLAG_DELETE_NET OR FLAG_DELETE_USER
     jnz retrans_done
@@ -1815,13 +1828,13 @@ retrans_do:
     inc ds:tcp_resend_count
     call SetResendTimeout
 ;
-    movzx bx,ds:tcp_state
-    add bx,bx
-    call word ptr cs:[bx].retransmit_tab
+    movzx ebx,ds:tcp_state
+    add ebx,ebx
+    call word ptr cs:[ebx].retransmit_tab
 
 retrans_done:
-    pop di
-    pop cx
+    pop edi
+    pop ecx
     pop es
     ret
 Retransmit      Endp
@@ -1836,13 +1849,13 @@ Retransmit      Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 CheckSeq    Proc near
-    mov eax,es:[di].tcp_seq
+    mov eax,es:[edi].tcp_seq
     Reverse
     mov edx,eax
 ;
@@ -1892,13 +1905,13 @@ check_seq_no_data:
     jmp check_seq_bad
 
 check_seq_both_zero:
-    mov eax,es:[di].tcp_seq
+    mov eax,es:[edi].tcp_seq
     Reverse
     cmp eax,ds:tcp_rcv_next
     je check_seq_ok
 
 check_seq_bad:
-    mov al,es:[di].tcp_flags
+    mov al,es:[edi].tcp_flags
     test al,RST
     jnz check_seq_fail
 ;
@@ -1923,13 +1936,13 @@ CheckSeq    Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 CheckRst    Proc near
-    mov al,es:[di].tcp_flags
+    mov al,es:[edi].tcp_flags
     test al,RST
     clc
     jz check_rst_done
@@ -1998,13 +2011,13 @@ CheckRst    Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 CheckSyn    Proc near
-    mov al,es:[di].tcp_flags
+    mov al,es:[edi].tcp_flags
     test al,SYN
     clc
     jz check_syn_done
@@ -2028,8 +2041,8 @@ CheckSyn    Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -2062,14 +2075,14 @@ iw_min_ok:
     mov ds:tcp_ssthresh,10000h
     mov ds:tcp_dup_acks,0
 ;
-    mov eax,es:[di].tcp_seq
+    mov eax,es:[edi].tcp_seq
     Reverse
     mov ds:tcp_send_wl1,eax
-    mov eax,es:[di].tcp_ack
+    mov eax,es:[edi].tcp_ack
     Reverse
     mov ds:tcp_send_wl2,eax
 ;
-    mov ax,es:[di].tcp_window
+    mov ax,es:[edi].tcp_window
     xchg al,ah
     mov ds:tcp_send_wnd,ax
     mov ds:tcp_send_max_wnd,ax
@@ -2086,23 +2099,23 @@ InitConnection  Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 NewAck  Proc near
-    mov ax,es:[di].tcp_window
+    mov ax,es:[edi].tcp_window
     xchg al,ah
     mov ds:tcp_send_wnd,ax
     cmp ax,ds:tcp_send_max_wnd
     jb new_ack_not_max_wnd
     mov ds:tcp_send_max_wnd,ax
 new_ack_not_max_wnd:
-    mov eax,es:[di].tcp_seq
+    mov eax,es:[edi].tcp_seq
     Reverse
     mov ds:tcp_send_wl1,eax
-    mov eax,es:[di].tcp_ack
+    mov eax,es:[edi].tcp_ack
     Reverse
     mov ds:tcp_send_wl2,eax
 ;
@@ -2120,7 +2133,7 @@ new_ack_congestion:
     cmp eax,ds:tcp_ssthresh
     jbe new_ack_slow_start
 ;
-    mov eax,es:[di].tcp_ack
+    mov eax,es:[edi].tcp_ack
     Reverse
     sub eax,ds:tcp_send_una
     jl new_ack_done
@@ -2150,8 +2163,8 @@ NewAck  Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -2186,7 +2199,7 @@ dupl_ack_not3:
     jmp dupl_ack_done
 
 dupl_ack_congestion:
-    mov dx,es:[di].tcp_window
+    mov dx,es:[edi].tcp_window
     xchg dl,dh
     movzx edx,dx
 ;
@@ -2219,13 +2232,13 @@ DuplicateAck    Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 UpdateSendWnd   Proc near
-    mov eax,es:[di].tcp_ack
+    mov eax,es:[edi].tcp_ack
     Reverse
     cmp eax,ds:tcp_send_next
     jg update_send_wnd_fail
@@ -2234,13 +2247,13 @@ update_send_wnd_ok:
     cmp eax,ds:tcp_send_una
     jle update_send_wnd_old
 ;
-    mov eax,es:[di].tcp_seq
+    mov eax,es:[edi].tcp_seq
     Reverse
     cmp eax,ds:tcp_send_wl1
     jg update_send_wnd_new
     jne update_send_wnd_old
 ;
-    mov eax,es:[di].tcp_ack
+    mov eax,es:[edi].tcp_ack
     Reverse
     cmp eax,ds:tcp_send_wl2
     jl update_send_wnd_old
@@ -2250,7 +2263,7 @@ update_send_wnd_new:
     mov ds:tcp_resend_count,0
     call SetResendTimeout
 ;
-    mov eax,es:[di].tcp_ack
+    mov eax,es:[edi].tcp_ack
     Reverse
     mov ds:tcp_send_una,eax
 ;
@@ -2260,7 +2273,7 @@ update_send_wnd_new:
     jmp update_send_wnd_done
 
 update_send_wnd_old:
-    mov ax,es:[di].tcp_window
+    mov ax,es:[edi].tcp_window
     xchg al,ah
     cmp ax,ds:tcp_send_wnd
     jne update_send_wnd_new
@@ -2297,8 +2310,8 @@ UpdateSendWnd   Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -2342,17 +2355,17 @@ InsertReordered Proc near
     movzx esi,cx
     mov edi,eax
 ;
-    mov bx,OFFSET tcp_reorder_arr
-    mov cx,ds:tcp_reorder_count
+    mov ebx,OFFSET tcp_reorder_arr
+    movzx ecx,ds:tcp_reorder_count
     or cx,cx
     jz insert_reorder_do
 
 insert_reorder_loop:
-    mov edx,ds:[bx].reorder_seq
+    mov edx,ds:[ebx].reorder_seq
     cmp eax,edx
     jl insert_reorder_do
 ;
-    add edx,ds:[bx].reorder_size
+    add edx,ds:[ebx].reorder_size
     cmp eax,edx
     jg insert_reorder_next
 ;
@@ -2362,12 +2375,12 @@ insert_reorder_loop:
 ;
     mov eax,esi
     add eax,edi
-    sub eax,ds:[bx].reorder_seq
-    mov ds:[bx].reorder_size,eax
+    sub eax,ds:[ebx].reorder_seq
+    mov ds:[ebx].reorder_size,eax
     jmp insert_reorder_check_merge
 
 insert_reorder_next:
-    add bx,8
+    add ebx,8
     loop insert_reorder_loop
 
 insert_reorder_do:
@@ -2382,44 +2395,44 @@ insert_reorder_do:
 
 insert_reorder_not_full:
     inc ds:tcp_reorder_count
-    mov dx,cx
-    shl dx,3
-    add bx,dx
-    push cx
+    movzx edx,cx
+    shl edx,3
+    add ebx,edx
+    push ecx
 ;
     or cx,cx
     jz insert_reorder_add
 
 insert_reorder_move_fwd:
-    mov edx,ds:[bx-8]
-    mov ds:[bx],edx
-    mov edx,ds:[bx-4]
-    mov ds:[bx+4],edx
-    sub bx,8
+    mov edx,ds:[ebx-8]
+    mov ds:[ebx],edx
+    mov edx,ds:[ebx-4]
+    mov ds:[ebx+4],edx
+    sub ebx,8
     loop insert_reorder_move_fwd
 
 insert_reorder_add:
-    pop cx
+    pop ecx
     inc cx
-    mov ds:[bx].reorder_seq,edi
-    mov ds:[bx].reorder_size,esi
+    mov ds:[ebx].reorder_seq,edi
+    mov ds:[ebx].reorder_size,esi
 
 insert_reorder_check_merge:
     cmp cx,1
     jbe insert_reorder_done
 ;
-    mov eax,ds:[bx].reorder_seq
-    add eax,ds:[bx].reorder_size
-    cmp eax,ds:[bx+8].reorder_seq
+    mov eax,ds:[ebx].reorder_seq
+    add eax,ds:[ebx].reorder_size
+    cmp eax,ds:[ebx+8].reorder_seq
     jl insert_reorder_done
 ;
-    mov eax,ds:[bx+8].reorder_seq
-    add eax,ds:[bx+8].reorder_size
-    sub eax,ds:[bx].reorder_seq
-    cmp eax,ds:[bx].reorder_size
+    mov eax,ds:[ebx+8].reorder_seq
+    add eax,ds:[ebx+8].reorder_size
+    sub eax,ds:[ebx].reorder_seq
+    cmp eax,ds:[ebx].reorder_size
     jb insert_reorder_size_ok
 ;
-    mov ds:[bx].reorder_size,eax
+    mov ds:[ebx].reorder_size,eax
 
 insert_reorder_size_ok:
     dec cx
@@ -2428,18 +2441,18 @@ insert_reorder_size_ok:
     or cx,cx
     jz insert_reorder_done
 
-    push bx
-    push cx
+    push ebx
+    push ecx
 insert_reorder_move_back:
-    add bx,8
-    mov eax,ds:[bx+8]
-    mov ds:[bx],eax
-    mov eax,ds:[bx+12]
-    mov ds:[bx+4],eax
+    add ebx,8
+    mov eax,ds:[ebx+8]
+    mov ds:[ebx],eax
+    mov eax,ds:[ebx+12]
+    mov ds:[ebx+4],eax
     loop insert_reorder_move_back
 ;
-    pop cx
-    pop bx
+    pop ecx
+    pop ebx
     jmp insert_reorder_check_merge
 
 insert_reorder_done:
@@ -2459,19 +2472,19 @@ InsertReordered Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ProcessData     Proc near;
-    mov al,es:[di].tcp_flags
+    mov al,es:[edi].tcp_flags
     test al,FIN
     clc
     jz process_data_no_fin
 ;
     or ds:tcp_pending, FLAG_REC_FIN
-    mov eax,es:[di].tcp_seq
+    mov eax,es:[edi].tcp_seq
     Reverse
     movzx ecx,cx
     add eax,ecx
@@ -2484,7 +2497,7 @@ process_data_no_fin:
     test ds:tcp_pending, FLAG_REC_FIN
     jnz process_data_check_fin
 ;
-    mov al,es:[di].tcp_flags
+    mov al,es:[edi].tcp_flags
     test al,PSH
     jz process_data_done
 ;
@@ -2494,7 +2507,7 @@ process_data_no_fin:
 process_data_available:
     mov fs,ds:tcp_receive_buffer
     mov bx,ds:tcp_receive_tail
-    mov eax,es:[di].tcp_seq
+    mov eax,es:[edi].tcp_seq
     Reverse
     sub eax,ds:tcp_rcv_next
     jg process_data_in_future
@@ -2505,7 +2518,8 @@ process_data_available:
 
 process_data_new:
     neg ax
-    add si,ax
+    movzx eax,ax
+    add esi,eax
     sub cx,ax
     jc process_data_done
 ;
@@ -2535,10 +2549,10 @@ process_data_future_nowrap:
     mov cx,ax
     
 process_data_do:
-    push cx
-    push bx
+    push ecx
+    push ebx
 ;
-    mov eax,es:[di].tcp_seq
+    mov eax,es:[edi].tcp_seq
     Reverse
     cmp eax,ds:tcp_rcv_next
     jg process_data_reorder
@@ -2547,10 +2561,9 @@ process_data_do:
 
 process_data_reorder:
     call InsertReordered
-    pop bx
-    pop cx
+    pop ebx
+    pop ecx
 ;
-    movzx esi,si
     call CopyToBuffer
 
 process_data_moved:
@@ -2581,22 +2594,22 @@ process_data_new_tail_ok:
     mov ds:tcp_ack_timeout,4
 
 process_data_delay_ack_ok:
-    mov cx,ds:tcp_reorder_count
+    movzx ecx,ds:tcp_reorder_count
     sub cx,1
     mov ds:tcp_reorder_count,cx
     jz process_data_empty
 ;
-    mov bx,OFFSET tcp_reorder_arr
+    mov ebx,OFFSET tcp_reorder_arr
 
 process_data_reorder_remove_loop:
-    mov eax,ds:[bx+8]
-    mov ds:[bx],eax
-    mov eax,ds:[bx+12]
-    mov ds:[bx+4],eax
+    mov eax,ds:[ebx+8]
+    mov ds:[ebx],eax
+    mov eax,ds:[ebx+12]
+    mov ds:[ebx+4],eax
     loop process_data_reorder_remove_loop
 
 process_data_empty:
-    mov al,es:[di].tcp_flags
+    mov al,es:[edi].tcp_flags
     test al,PSH
     jz process_data_check_fin
 ;
@@ -2658,13 +2671,13 @@ ProcessData     Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ReceiveListen   Proc near
-    mov eax,es:[di].tcp_seq
+    mov eax,es:[edi].tcp_seq
     Reverse
     inc eax
     mov ds:tcp_rcv_next,eax
@@ -2682,13 +2695,13 @@ ReceiveListen   Proc near
     call CreateSegment
     jc rlDone
 ;
-    mov es:[di].tcp_flags, SYN OR ACK
+    mov es:[edi].tcp_flags, SYN OR ACK
     mov eax,ds:tcp_iss
     Reverse
-    mov es:[di].tcp_seq,eax
+    mov es:[edi].tcp_seq,eax
     mov eax,ds:tcp_rcv_next
     Reverse
-    mov es:[di].tcp_ack,eax
+    mov es:[edi].tcp_ack,eax
     call SendSegment
 
 rlDone:
@@ -2704,17 +2717,17 @@ ReceiveListen   Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ReceiveSynSent  Proc near
-    mov dl,es:[di].tcp_flags
+    mov dl,es:[edi].tcp_flags
     test dl,ACK
     jz receive_syn_sent_noack
 ;
-    mov eax,es:[di].tcp_ack
+    mov eax,es:[edi].tcp_ack
     Reverse
     cmp eax,ds:tcp_iss
     jle receive_syn_sent_reset
@@ -2722,7 +2735,7 @@ ReceiveSynSent  Proc near
     cmp eax,ds:tcp_send_next
     jg receive_syn_sent_reset
 ;
-    mov dl,es:[di].tcp_flags
+    mov dl,es:[edi].tcp_flags
     test dl,RST
     jz receive_syn_sent_norst
 ;
@@ -2739,7 +2752,7 @@ receive_syn_sent_norst:
     test dl,SYN
     jz receive_syn_sent_done
 ;
-    mov eax,es:[di].tcp_seq
+    mov eax,es:[edi].tcp_seq
     Reverse
     inc eax
     mov ds:tcp_rcv_next,eax
@@ -2747,7 +2760,7 @@ receive_syn_sent_norst:
     test dl,ACK
     jz receive_syn_sent_answer
 ;
-    mov eax,es:[di].tcp_ack
+    mov eax,es:[edi].tcp_ack
     Reverse
     mov ds:tcp_send_una,eax
 
@@ -2764,13 +2777,13 @@ receive_syn_sent_answer:
     call CreateSegment
     jc receive_syn_sent_done
 ;
-    mov es:[di].tcp_flags, SYN OR ACK
+    mov es:[edi].tcp_flags, SYN OR ACK
     mov eax,ds:tcp_iss
     Reverse
-    mov es:[di].tcp_seq,eax
+    mov es:[edi].tcp_seq,eax
     mov eax,ds:tcp_rcv_next
     Reverse
-    mov es:[di].tcp_ack,eax
+    mov es:[edi].tcp_ack,eax
     call SendSegment
     jmp receive_syn_sent_done
 
@@ -2783,17 +2796,17 @@ receive_syn_sent_ok:
     jmp receive_syn_sent_done
 
 receive_syn_sent_reset:
-    mov al,es:[di].tcp_flags
+    mov al,es:[edi].tcp_flags
     test al,RST
     jnz receive_syn_sent_done
 ;
     xor ecx,ecx
-    push es:[di].tcp_ack
+    push es:[edi].tcp_ack
     call CreateSegment
     jc receive_syn_sent_done
 ;
-    mov es:[di].tcp_flags, RST
-    pop es:[di].tcp_seq
+    mov es:[edi].tcp_flags, RST
+    pop es:[edi].tcp_seq
     call SendSegment
 
 receive_syn_sent_done:
@@ -2811,8 +2824,8 @@ ReceiveSynSent  Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -2826,10 +2839,10 @@ ReceiveSynRcvd  Proc near
     call CheckSyn
     jc receive_syn_rcvd_done
 ;
-    test es:[di].tcp_flags, ACK
+    test es:[edi].tcp_flags, ACK
     jz receive_syn_rcvd_done
 ;
-    mov eax,es:[di].tcp_ack
+    mov eax,es:[edi].tcp_ack
     Reverse
     cmp eax,ds:tcp_send_una
     jl receive_syn_rcvd_reset
@@ -2839,12 +2852,12 @@ ReceiveSynRcvd  Proc near
 
 receive_syn_rcvd_reset:
     xor ecx,ecx
-    push es:[di].tcp_ack
+    push es:[edi].tcp_ack
     call CreateSegment
     jc receive_syn_rcvd_done
 ;
-    mov es:[di].tcp_flags, RST
-    pop es:[di].tcp_seq
+    mov es:[edi].tcp_flags, RST
+    pop es:[edi].tcp_seq
     call SendSegment
     jmp receive_syn_rcvd_done
 
@@ -2853,13 +2866,13 @@ receive_syn_rcvd_ack_ok:
     call InitConnection
     call UpdateSendWnd
 ;
-    mov al,es:[di].tcp_flags
+    mov al,es:[edi].tcp_flags
     test al,FIN
     clc
     jz receive_syn_rcvd_done
 ;
     or ds:tcp_pending, FLAG_REC_FIN OR FLAG_ACK OR FLAG_CLOSED
-    mov eax,es:[di].tcp_seq
+    mov eax,es:[edi].tcp_seq
     Reverse
     cmp eax,ds:tcp_rcv_next
     jne receive_syn_rcvd_done
@@ -2882,8 +2895,8 @@ ReceiveSynRcvd  Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -2894,10 +2907,10 @@ ReceiveEstab    Proc near
     call CheckRst
     jc receive_estab_done
 ;
-    test es:[di].tcp_flags, SYN
+    test es:[edi].tcp_flags, SYN
     jz receive_estab_normal
 ;
-    test es:[di].tcp_flags, ACK
+    test es:[edi].tcp_flags, ACK
     jz receive_estab_done
 ;
     and ds:tcp_pending,NOT FLAG_ACK
@@ -2905,7 +2918,7 @@ ReceiveEstab    Proc near
     jmp receive_estab_done
 
 receive_estab_normal:
-    test es:[di].tcp_flags, ACK
+    test es:[edi].tcp_flags, ACK
     jz receive_estab_process
 ;
     call UpdateSendWnd
@@ -2942,8 +2955,8 @@ ReceiveEstab    Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -2957,7 +2970,7 @@ ReceiveFinWait1 Proc near
     call CheckSyn
     jc receive_fin_wait1_done
 ;
-    test es:[di].tcp_flags, ACK
+    test es:[edi].tcp_flags, ACK
     jz receive_fin_wait1_process
 ;
     call UpdateSendWnd
@@ -2995,8 +3008,8 @@ ReceiveFinWait1 Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -3010,7 +3023,7 @@ ReceiveFinWait2 Proc near
     call CheckSyn
     jc receive_fin_wait2_done
 ;
-    test es:[di].tcp_flags, ACK
+    test es:[edi].tcp_flags, ACK
     jz receive_fin_wait2_process
 ;
     call UpdateSendWnd
@@ -3039,8 +3052,8 @@ ReceiveFinWait2 Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -3054,7 +3067,7 @@ ReceiveCloseWait    Proc near
     call CheckSyn
     jc receive_close_wait_done
 ;
-    test es:[di].tcp_flags, ACK
+    test es:[edi].tcp_flags, ACK
     jz receive_close_wait_done
 ;
     call UpdateSendWnd
@@ -3074,8 +3087,8 @@ ReceiveCloseWait    Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -3089,7 +3102,7 @@ ReceiveClosing  Proc near
     call CheckSyn
     jc receive_closing_done
 ;
-    test es:[di].tcp_flags, ACK
+    test es:[edi].tcp_flags, ACK
     jz receive_closing_done
 ;
     call UpdateSendWnd
@@ -3109,8 +3122,8 @@ ReceiveClosing  Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -3124,10 +3137,10 @@ ReceiveLastAck  Proc near
     call CheckSyn
     jc receive_last_ack_done
 ;
-    test es:[di].tcp_flags, ACK
+    test es:[edi].tcp_flags, ACK
     jz receive_last_ack_done
 ;
-    mov eax,es:[di].tcp_ack
+    mov eax,es:[edi].tcp_ack
     Reverse
     cmp eax,ds:tcp_send_next
     je receive_last_ack_delete
@@ -3136,13 +3149,13 @@ ReceiveLastAck  Proc near
     call CreateSegment
     jc receive_last_ack_done
 ;
-    mov es:[di].tcp_flags, FIN OR ACK
+    mov es:[edi].tcp_flags, FIN OR ACK
     mov eax,ds:tcp_send_next
     Reverse
-    mov es:[di].tcp_seq,eax
+    mov es:[edi].tcp_seq,eax
     mov eax,ds:tcp_rcv_next
     Reverse
-    mov es:[di].tcp_ack,eax
+    mov es:[edi].tcp_ack,eax
     call SendSegment
     jmp receive_last_ack_done
 
@@ -3166,8 +3179,8 @@ ReceiveLastAck  Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       ES:SI   TCP data
-;                       ES:DI   TCP header
+;                       ES:ESI TCP data
+;                       ES:EDI TCP header
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -3181,7 +3194,7 @@ ReceiveTimeWait Proc near
     call CheckSyn
     jc receive_time_wait_done
 ;
-    test es:[di].tcp_flags, ACK
+    test es:[edi].tcp_flags, ACK
     jz receive_time_wait_done
 
 receive_time_wait_done:
@@ -3199,8 +3212,8 @@ ReceiveTimeWait Endp
 ;       Parameters:         DS          Connection
 ;                       CX          Size of data & header
 ;                       EDX         Source IP address
-;                       ES:SI   IP options
-;                       ES:DI   TCP header
+;                       ES:ESI IP options
+;                       ES:EDI TCP header
 ;
 ;       Returns:        ES:ESI  TCP data
 ;                       CX          Size of data
@@ -3208,20 +3221,20 @@ ReceiveTimeWait Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ProcessOptions  Proc near
-    movzx dx,es:[di].tcp_header_len
+    movzx dx,es:[edi].tcp_header_len
     shr dx,2
     sub dx,SIZE tcp_header
     or dx,dx
     jz process_options_done
 ;
-    mov si,di
-    add si,SIZE tcp_header
+    mov esi,edi
+    add esi,SIZE tcp_header
 
 process_options_next:
     sub dx,1
     jz process_options_done
 ;
-    lods byte ptr es:[si]
+    lods byte ptr es:[esi]
     or al,al
     jz process_options_done
 ;
@@ -3234,15 +3247,15 @@ process_options_next:
     jmp process_options_adv
 
 process_mtu:
-    mov al,es:[si]
+    mov al,es:[esi]
     cmp al,4
     jne process_options_adv
 ;       
-    inc si
+    inc esi
     sub dx,3
     jc process_options_done
 ;
-    lods word ptr es:[si]
+    lods word ptr es:[esi]
     xchg al,ah
     cmp ax,ds:tcp_mtu
     ja process_options_ignore_mtu
@@ -3257,19 +3270,19 @@ process_options_ignore_mtu:
 process_options_adv:
     sub dx,1
     jz process_options_done
-    lods byte ptr es:[si]
-    movzx ax,al
+    lods byte ptr es:[esi]
+    movzx eax,al
     sub al,2
-    add si,ax
+    add esi,eax
     sub dx,ax
     ja process_options_next
 
 process_options_done:
-    movzx ax,es:[di].tcp_header_len
-    shr ax,2
+    movzx eax,es:[edi].tcp_header_len
+    shr eax,2
     sub cx,ax
-    mov si,di
-    add si,ax
+    mov esi,edi
+    add esi,eax
     ret
 ProcessOptions  Endp
         
@@ -3283,24 +3296,26 @@ ProcessOptions  Endp
 ;                       BX          Id
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       DS:SI   Options
-;                       ES:DI   Data
+;                       DS:ESI Options
+;                       ES:EDI Data
 ;
 ;       Returns:        NC          checksum ok
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ReceiveChecksum Proc near
-    push dx
-    push si
-    push di
+    push ecx
+    push edx
+    push esi
+    push edi
 ;
+    movzx ecx,cx
     mov dx,cx
     xchg dl,dh
     add dx,600h
     adc dx,0
     adc dx,0
-    sub si,8
+    sub esi,8
     lodsw
     add dx,ax
     lodsw
@@ -3312,7 +3327,7 @@ ReceiveChecksum Proc near
     mov ax,dx
     adc ax,0
     adc ax,0
-    mov si,di
+    mov esi,edi
     call CalcChecksum
     not ax
     or al,ah
@@ -3321,9 +3336,10 @@ ReceiveChecksum Proc near
     stc
 
 receive_checksum_done:
-    pop di
-    pop si
-    pop dx
+    pop edi
+    pop esi
+    pop edx
+    pop ecx
     ret
 ReceiveChecksum Endp
 
@@ -3339,8 +3355,8 @@ ReceiveChecksum Endp
 ;                       BX          Id
 ;                       CX          Size of data
 ;                       EDX         Source IP address
-;                       DS:SI   Options
-;                       ES:DI   Data
+;                       DS:ESI Options
+;                       ES:EDI Data
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -3356,18 +3372,20 @@ rt07 DW OFFSET ReceiveClosing
 rt08 DW OFFSET ReceiveTimeWait
 
 Receive Proc far
+    push ebx
+;
     call ReceiveChecksum
     jc receive_done
 ;   
-    push di
-    mov ax,es:[di].tcp_dest
+    push edi
+    mov ax,es:[edi].tcp_dest
     xchg al,ah
     mov si,ax
-    mov ax,es:[di].tcp_source
+    mov ax,es:[edi].tcp_source
     xchg al,ah
     mov di,ax
     call FindConnection
-    pop di
+    pop edi
     jnc receive_connection
 ;
     call FindListen
@@ -3376,7 +3394,7 @@ Receive Proc far
     call FindWildConnection
     jc receive_no_connection
 ;
-    mov al,es:[di].tcp_flags
+    mov al,es:[edi].tcp_flags
     test al,SYN
     jnz receive_wild_syn
 
@@ -3385,13 +3403,13 @@ receive_leave_no_connection:
     jmp receive_no_connection
 
 receive_wild_syn:
-    mov ax,es:[di].tcp_source
+    mov ax,es:[edi].tcp_source
     xchg al,ah
     mov ds:tcp_remote_port,ax
     jmp receive_connection
     
 receive_listen:
-    mov al,es:[di].tcp_flags
+    mov al,es:[edi].tcp_flags
     test al,RST
     jnz receive_done
 ;
@@ -3403,14 +3421,14 @@ receive_listen:
 ;
     push ds
     push ecx
-    push di
-    mov ax,es:[di].tcp_source
+    push edi
+    mov ax,es:[edi].tcp_source
     xchg al,ah
     mov di,ax
     mov eax,120
     mov ecx,ds:tcp_listen_buffer_size
     call CreateConnection
-    pop di
+    pop edi
     pop ecx
 ;
     push es
@@ -3446,9 +3464,9 @@ receive_connection:
     push es
     call ProcessOptions
     and ds:tcp_pending,NOT FLAG_RETRY
-    movzx bx,ds:tcp_state
-    add bx,bx
-    call word ptr cs:[bx].ReceiveTab
+    movzx ebx,ds:tcp_state
+    add ebx,ebx
+    call word ptr cs:[ebx].ReceiveTab
     pop es
     mov ax,ds:tcp_pending
     test ax,FLAG_ACK
@@ -3503,9 +3521,9 @@ no_options      DB 0
 receive_no_connection:
     mov ax,es
     mov ds,ax
-    mov si,di
+    mov esi,edi
 ;
-    mov al,ds:[si].tcp_flags
+    mov al,ds:[esi].tcp_flags
     test al,RST
     jnz receive_done
 ;
@@ -3513,48 +3531,48 @@ receive_no_connection:
     jnz receive_done
 ;
     push ds
-    push cx
-    push si
+    push ecx
+    push esi
     mov al,6
     mov ah,60
     mov ecx,SIZE tcp_header
-    mov si,cs
-    mov ds,si       
+    mov esi,cs
+    mov ds,esi       
     mov esi,OFFSET no_options
     CreateIpHeader
-    pop si
-    pop cx
+    pop esi
+    pop ecx
     pop ds
     jc receive_rst_done
 ;       
-    mov ax,ds:[si].tcp_dest
-    mov es:[di].tcp_source,ax
-    mov ax,ds:[si].tcp_source
-    mov es:[di].tcp_dest,ax
-    mov es:[di].tcp_seq,0
-    mov es:[di].tcp_ack,0
-    mov es:[di].tcp_header_len,50h
-    mov es:[di].tcp_window,0
-    mov es:[di].tcp_urgent,0
+    mov ax,ds:[esi].tcp_dest
+    mov es:[edi].tcp_source,ax
+    mov ax,ds:[esi].tcp_source
+    mov es:[edi].tcp_dest,ax
+    mov es:[edi].tcp_seq,0
+    mov es:[edi].tcp_ack,0
+    mov es:[edi].tcp_header_len,50h
+    mov es:[edi].tcp_window,0
+    mov es:[edi].tcp_urgent,0
 ;
-    mov al,ds:[si].tcp_flags
+    mov al,ds:[esi].tcp_flags
     test al,ACK
     jz receive_rst_noack
 
 receive_rst_ack:
-    mov eax,ds:[si].tcp_ack
-    mov es:[di].tcp_seq,eax
-    mov es:[di].tcp_flags,RST
+    mov eax,ds:[esi].tcp_ack
+    mov es:[edi].tcp_seq,eax
+    mov es:[edi].tcp_flags,RST
     jmp receive_rst_do
 
 receive_rst_noack:
-    mov eax,ds:[si].tcp_seq
+    mov eax,ds:[esi].tcp_seq
     Reverse
     movzx ecx,cx
     add eax,ecx
     Reverse
-    mov es:[di].tcp_ack,eax
-    mov es:[di].tcp_flags,RST OR ACK
+    mov es:[edi].tcp_ack,eax
+    mov es:[edi].tcp_flags,RST OR ACK
 
 receive_rst_do:
     push edx
@@ -3570,16 +3588,16 @@ receive_rst_do:
     adc ax,600h
     adc ax,0
     adc ax,0
-    mov cx,SIZE tcp_header
+    mov ecx,SIZE tcp_header
     xchg cl,ch
     add ax,cx
     adc ax,0
     adc ax,0
     xchg cl,ch
-    mov es:[di].tcp_checksum,0
+    mov es:[edi].tcp_checksum,0
     call CalcChecksum
     not ax
-    mov es:[di].tcp_checksum,ax
+    mov es:[edi].tcp_checksum,ax
     SendIp
 
 receive_rst_done:
@@ -3587,6 +3605,7 @@ receive_rst_done:
     mov es,ax
 
 receive_done:
+    pop ebx
     retf32
 Receive Endp
 
@@ -3612,8 +3631,8 @@ create_tcp_listen       Proc far
     push ds
     push es
     push eax
-    push cx
-    push dx
+    push ecx
+    push edx
 ;
     call CreateListen
     mov dx,ds
@@ -3625,8 +3644,8 @@ create_tcp_listen       Proc far
     mov [ebx].hh_sign,TCP_LISTEN_HANDLE
     mov bx,[ebx].hh_handle
 ;       
-    pop dx
-    pop cx
+    pop edx
+    pop ecx
     pop eax
     pop es
     pop ds
@@ -3653,8 +3672,8 @@ get_tcp_listen  Proc far
     push ds
     push es
     push ebx
-    push cx
-    push dx
+    push ecx
+    push edx
 ;
     mov ax,TCP_LISTEN_HANDLE
     DerefHandle
@@ -3686,8 +3705,8 @@ get_listen_leave:
     clc
 
 get_listen_done:
-    pop dx
-    pop cx
+    pop edx
+    pop ecx
     pop ebx
     pop es
     pop ds  
@@ -3900,10 +3919,10 @@ otcCreate:
     call CreateSegment
     jc otcArpFail
 ;       
-    mov es:[di].tcp_flags, SYN
+    mov es:[edi].tcp_flags, SYN
     mov eax,ds:tcp_iss
     Reverse
-    mov es:[di].tcp_seq,eax
+    mov es:[edi].tcp_seq,eax
     call SendSegment
 ;
     WaitForSignal
@@ -3923,8 +3942,8 @@ otcFail:
     LeaveSection ds:tcp_section
 
 otcArpFail:
-    mov ax,SEG data
-    mov es,ax
+    mov eax,SEG data
+    mov es,eax
     RequestSpinlock es:ConnSpinlock
 ;    
     or ds:tcp_pending,FLAG_DELETE_NET
@@ -4069,9 +4088,9 @@ CloseConnection    Proc near
     pushad
 ;
     EnterSection ds:tcp_section
-    movzx bx,ds:tcp_state
-    add bx,bx
-    call word ptr cs:[bx].close_tab
+    movzx ebx,ds:tcp_state
+    add ebx,ebx
+    call word ptr cs:[ebx].close_tab
     LeaveSection ds:tcp_section
 ;
     call SignalChange
@@ -4181,16 +4200,16 @@ close_tcp_connection    Endp
 delete_socket_handle    Proc far
     push ds
     push es
-    push ax
-    push dx
+    push eax
+    push edx
 ;
     mov ax,TCP_SOCKET_HANDLE
     DerefHandle
     jc delete_socket_handle_done
 ;
-    push [ebx].tcp_handle_sel
+    mov dx,[ebx].tcp_handle_sel
     FreeHandle
-    pop ds
+    mov ax,dx                   ; connection selector
 ;    
     or ax,ax
     stc
@@ -4198,15 +4217,15 @@ delete_socket_handle    Proc far
 ;    
     mov ds,ax
     EnterSection ds:tcp_section
-    movzx bx,ds:tcp_state
-    add bx,bx
-    call word ptr cs:[bx].close_tab
+    movzx ebx,ds:tcp_state
+    add ebx,ebx
+    call word ptr cs:[ebx].close_tab
     LeaveSection ds:tcp_section
     clc
 
 delete_socket_handle_done:
-    pop dx
-    pop ax
+    pop edx
+    pop eax
     pop es
     pop ds
     retf32
@@ -4228,16 +4247,16 @@ delete_socket_handle    Endp
 delete_listen_handle    Proc far
     push ds
     push es
-    push ax
-    push dx
+    push eax
+    push edx
 ;
     mov ax,TCP_LISTEN_HANDLE
     DerefHandle
     jc delete_listen_handle_done
 ;
-    push [ebx].tcp_handle_sel
+    mov dx,[ebx].tcp_handle_sel
     FreeHandle
-    pop ds
+    mov ax,dx                   ; listen selector
 ;    
     or ax,ax
     stc
@@ -4249,8 +4268,8 @@ delete_listen_handle    Proc far
     clc
 
 delete_listen_handle_done:
-    pop dx
-    pop ax
+    pop edx
+    pop eax
     pop es
     pop ds
     retf32
@@ -4279,11 +4298,11 @@ delete_tcp_connection   Proc far
 
     push ds
     push es
-    push ax
+    push eax
     push ebx
 ;
-    mov ax,SEG data
-    mov es,ax
+    mov eax,SEG data
+    mov es,eax
 ;
     mov ax,TCP_SOCKET_HANDLE
     DerefHandle
@@ -4318,7 +4337,7 @@ delete_tcp_handle:
 
 delete_tcp_done:
     pop ebx
-    pop ax
+    pop eax
     pop es
     pop ds
 
@@ -4421,7 +4440,7 @@ is_tcp_connection_closed    Proc far
     ApiSaveEdi
 
     push ds
-    push ax
+    push eax
     push ebx
 ;
     mov ax,TCP_SOCKET_HANDLE
@@ -4455,7 +4474,7 @@ is_tcp_closed_fail:
 
 is_tcp_closed_done:
     pop ebx
-    pop ax
+    pop eax
     pop ds
 
     ApiCheckEdi
@@ -4656,10 +4675,10 @@ AbortReset      Proc near
     call CreateSegment
     jc arDone
 ;
-    mov es:[di].tcp_flags, RST
+    mov es:[edi].tcp_flags, RST
     mov eax,ds:tcp_send_next
     Reverse
-    mov es:[di].tcp_seq,eax
+    mov es:[edi].tcp_seq,eax
     call SendSegment
     mov ds:tcp_delete_timeout,240 * 10
 
@@ -4708,11 +4727,10 @@ abort_tcp_connection    Proc far
 ;
     mov ds,ax
     EnterSection ds:tcp_section
-    movzx bx,ds:tcp_state
-    add bx,bx
-    call word ptr cs:[bx].abort_tab
+    movzx ebx,ds:tcp_state
+    add ebx,ebx
+    call word ptr cs:[ebx].abort_tab
     LeaveSection ds:tcp_section
-    pop bx
 
 abort_tcp_done:
     popad
@@ -4751,7 +4769,7 @@ Failed  Endp
 
 start_wait_for_connection       PROC far
     push ds
-    push ax
+    push eax
     push ebx
 ;
     mov bx,es:tw_handle
@@ -4783,7 +4801,7 @@ start_wait_signal:
 
 start_wait_for_done:
     pop ebx
-    pop ax
+    pop eax
     pop ds
     retf32
 start_wait_for_connection Endp
@@ -4801,7 +4819,7 @@ start_wait_for_connection Endp
 
 stop_wait_for_connection    PROC far
     push ds
-    push ax
+    push eax
     push ebx
 ;
     mov bx,es:tw_handle
@@ -4818,7 +4836,7 @@ stop_wait_for_connection    PROC far
 
 stop_wait_done:
     pop ebx
-    pop ax
+    pop eax
     pop ds
     retf32
 stop_wait_for_connection Endp
@@ -4855,7 +4873,7 @@ clear_connection Endp
 
 is_connection_idle      PROC far
     push ds
-    push ax
+    push eax
     push ebx
 ;
     mov bx,es:tw_handle
@@ -4883,7 +4901,7 @@ is_connection_idle      PROC far
 
 is_idle_done:
     pop ebx
-    pop ax
+    pop eax
     pop ds
     retf32
 is_connection_idle Endp
@@ -4915,13 +4933,13 @@ add_wait_for_tcp_connection     PROC far
     push eax
     push edi
 ;
-    push ax
-    mov ax,cs
-    mov es,ax
+    push eax
+    mov eax,cs
+    mov es,eax
     mov ax,SIZE tcp_wait_header - SIZE wait_obj_header
     mov edi,OFFSET add_wait_tab
     AddWait
-    pop ax
+    pop eax
     jc add_wait_done
 ;
     mov es:tw_handle,ax
@@ -4949,7 +4967,7 @@ add_wait_for_tcp_connection     ENDP
 
 start_wait_for_listen   PROC far
     push ds
-    push ax
+    push eax
     push ebx
 ;
     mov bx,es:tw_handle
@@ -4973,7 +4991,7 @@ start_wait_for_listen   PROC far
 
 start_wait_for_listen_done:
     pop ebx
-    pop ax
+    pop eax
     pop ds
     retf32
 start_wait_for_listen Endp
@@ -4991,7 +5009,7 @@ start_wait_for_listen Endp
 
 stop_wait_for_listen    PROC far
     push ds
-    push ax
+    push eax
     push ebx
 ;
     mov bx,es:tw_handle
@@ -5008,7 +5026,7 @@ stop_wait_for_listen    PROC far
 
 stop_wait_listen_done:
     pop ebx
-    pop ax
+    pop eax
     pop ds
     retf32
 stop_wait_for_listen Endp
@@ -5045,7 +5063,7 @@ clear_listen Endp
 
 is_listen_idle  PROC far
     push ds
-    push ax
+    push eax
     push ebx
 ;
     mov bx,es:tw_handle
@@ -5068,7 +5086,7 @@ is_listen_idle  PROC far
 
 is_listen_idle_done:
     pop ebx
-    pop ax
+    pop eax
     pop ds
     retf32
 is_listen_idle Endp
@@ -5100,13 +5118,13 @@ add_wait_for_tcp_listen PROC far
     push eax
     push edi
 ;
-    push ax
-    mov ax,cs
-    mov es,ax
+    push eax
+    mov eax,cs
+    mov es,eax
     mov ax,SIZE tcp_wait_header - SIZE wait_obj_header
     mov edi,OFFSET add_wait_listen_tab
     AddWait
-    pop ax
+    pop eax
     jc add_wait_listen_done
 ;
     mov es:tw_handle,ax
@@ -5340,9 +5358,9 @@ read_tcp_connection16   Proc far
     movzx ecx,cx
     movzx edi,di
     EnterSection ds:tcp_section
-    movzx bx,ds:tcp_state
-    add bx,bx
-    call word ptr cs:[bx].read_tab
+    movzx ebx,ds:tcp_state
+    add ebx,ebx
+    call word ptr cs:[ebx].read_tab
     pushf
     LeaveSection ds:tcp_section
     popf
@@ -5382,9 +5400,9 @@ read_tcp_connection32   Proc far
 ;
     mov ds,ax
     EnterSection ds:tcp_section
-    movzx bx,ds:tcp_state
-    add bx,bx
-    call word ptr cs:[bx].read_tab
+    movzx ebx,ds:tcp_state
+    add ebx,ebx
+    call word ptr cs:[ebx].read_tab
     pushf
     LeaveSection ds:tcp_section
     popf
@@ -5548,9 +5566,9 @@ write_tcp_connection16  Proc far
     movzx edi,di
     mov ds,bx
     EnterSection ds:tcp_section
-    movzx bx,ds:tcp_state
-    add bx,bx
-    call word ptr cs:[bx].write_tab
+    movzx ebx,ds:tcp_state
+    add ebx,ebx
+    call word ptr cs:[ebx].write_tab
     pushf
     LeaveSection ds:tcp_section
     popf
@@ -5580,9 +5598,9 @@ write_tcp_connection32  Proc far
 ;
     mov ds,ax
     EnterSection ds:tcp_section
-    movzx bx,ds:tcp_state
-    add bx,bx
-    call word ptr cs:[bx].write_tab
+    movzx ebx,ds:tcp_state
+    add ebx,ebx
+    call word ptr cs:[ebx].write_tab
     pushf
     LeaveSection ds:tcp_section
     popf
@@ -5986,7 +6004,7 @@ update_user_done:
 ;    
     mov ds:tcp_syn_timeout,50
     push es
-    push di
+    push edi
 ;
     xor ecx,ecx
     call CreateSegment
@@ -5995,14 +6013,14 @@ update_user_done:
     GetSystemTime
     mov ds:tcp_time_val,eax
 ;
-    mov es:[di].tcp_flags, SYN
+    mov es:[edi].tcp_flags, SYN
     mov eax,ds:tcp_iss
     Reverse
-    mov es:[di].tcp_seq,eax
+    mov es:[edi].tcp_seq,eax
     call SendSegment
 
 update_con_syn_pop:
-    pop di
+    pop edi
     pop es
 
 update_con_syn_ok:
@@ -6127,7 +6145,7 @@ tcp_delete_do:
     dec ds:ConnectionCount
     call CheckConnectionList    
 ;   
-    push si
+    push esi
     mov ds,bx
 ;       
     test ds:tcp_pending,FLAG_DELETE_USER
@@ -6140,7 +6158,7 @@ tcp_delete_conn_del:
     call DeleteConnection
 
 tcp_delete_conn_done:
-    pop ax
+    pop eax
     jmp tcp_active_next
 
 tcp_update:
@@ -6219,8 +6237,8 @@ update_tcp_mtu    Proc far
     pushad
 ;    
     sub cx,64
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:ListSection
     mov ax,ds:ConnectionList
 
@@ -6245,8 +6263,8 @@ utmNext:
     jmp utmLoop
 
 utmLeave:
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     LeaveSection ds:ListSection
 ;
     popad
@@ -6388,9 +6406,9 @@ ptsDo:
     push ebp
 ;
     mov eax,2000
-    movzx bx,ds:tcp_state
-    add bx,bx
-    call word ptr cs:[bx].poll_tab
+    movzx ebx,ds:tcp_state
+    add ebx,ebx
+    call word ptr cs:[ebx].poll_tab
 ;
     pop ebp
     pop edi
@@ -6460,9 +6478,9 @@ rtsDo:
     push ebp
 ;
     mov eax,2000
-    movzx bx,ds:tcp_state
-    add bx,bx
-    call word ptr cs:[bx].read_tab
+    movzx ebx,ds:tcp_state
+    add ebx,ebx
+    call word ptr cs:[ebx].read_tab
 ;
     pop ebp
     pop edi
@@ -6521,9 +6539,9 @@ write_tcp_socket    Proc far
 ;
     mov ds,bx
     EnterSection ds:tcp_section
-    movzx bx,ds:tcp_state
-    add bx,bx
-    call word ptr cs:[bx].write_tab
+    movzx ebx,ds:tcp_state
+    add ebx,ebx
+    call word ptr cs:[ebx].write_tab
     jc wtsLeave
 ;
     test ds:tcp_pending,FLAG_SEND_PUSH
@@ -6570,8 +6588,8 @@ start_read_tcp_socket_name DB 'Start Read Tcp Socket', 0
 
 start_read_tcp_socket    Proc far
     push ds
-    push bx
-    push cx
+    push ebx
+    push ecx
 ;
     or bx,bx
     stc
@@ -6602,8 +6620,8 @@ srtsLeave:
     clc
 
 srtsDone:
-    pop cx
-    pop bx
+    pop ecx
+    pop ebx
     pop ds
     retf32
 start_read_tcp_socket    Endp
@@ -6742,7 +6760,7 @@ start_exception_tcp_socket_name DB 'Start Exception Tcp Socket', 0
 
 start_exception_tcp_socket    Proc far
     push ds
-    push bx
+    push ebx
 ;
     or bx,bx
     jz setsDone
@@ -6767,7 +6785,7 @@ setsLeave:
     LeaveSection ds:tcp_section
 
 setsDone:
-    pop bx
+    pop ebx
     pop ds
     retf32
 start_exception_tcp_socket    Endp
@@ -6945,10 +6963,10 @@ init_task_tcp    PROC near
     InitSection ds:ListSection
     InitSpinlock ds:ConnSpinlock
 ;       
-    mov cx,1F00h
-    mov di,OFFSET PortMap
+    mov ecx,1F00h
+    mov edi,OFFSET PortMap
     mov al,0FFh
-    rep stosb
+    rep stos byte ptr es:[edi]
 ;
     mov ax,cs
     mov ds,ax
@@ -7199,10 +7217,10 @@ init_task_tcp    PROC near
     mov ax,cs
     mov ds,ax
     mov es,ax
-    mov si,OFFSET tcp_thread_pr
-    mov di,OFFSET tcp_thread_name
+    mov esi,OFFSET tcp_thread_pr
+    mov edi,OFFSET tcp_thread_name
     mov ax,3
-    mov cx,stack0_size
+    mov ecx,stack0_size
     CreateThread
 ;
     ret

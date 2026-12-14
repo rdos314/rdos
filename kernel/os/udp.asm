@@ -107,6 +107,7 @@ udp_connection  ENDS
 
     extrn ReceiveClientDhcp:near
     extrn ReceiveServerDhcp:near
+    extrn CalcCheckSum:near
 
 data    SEGMENT byte public 'DATA'
 
@@ -145,80 +146,30 @@ ENDIF
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
 ;
-;           NAME:           CalcChecksum
-;
-;           DESCRIPTION:    Calculate checksum for UDP
-;
-;           PARAMETERS:         AX          Checksum in
-;                           CX          Size of data
-;                           ES:DI   Data
-;
-;           RETURNS:        AX          Checksum out
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-CalcChecksum    Proc near
-    push ds
-    push cx
-    push dx
-    push si
-;
-    mov si,es
-    mov ds,si
-    mov si,di
-    mov dx,ax
-    shr cx,1
-    pushf
-    clc
-checksum_loop:
-    lodsw
-    adc dx,ax
-    loop checksum_loop
-    adc dx,0
-    adc dx,0
-    popf
-    jnc calc_checksum_done
-    xor ah,ah
-    lodsb
-    add dx,ax
-    adc dx,0
-    adc dx,0
-calc_checksum_done:
-    mov ax,dx
-;
-    pop si
-    pop dx
-    pop cx
-    pop ds
-    ret
-CalcChecksum    Endp
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;
 ;           NAME:           CalcUdpCheckSum
 ;
 ;           DESCRIPTION:    Calculate checksum for UDP
 ;
-;           PARAMETERS:     ES:DI       Data
+;           PARAMETERS:     ES:EDI      Data
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
     public CalcUdpCheckSum
 
 CalcUdpCheckSum    Proc near
-    push dx
-    push si
+    push ecx
+    push edx
+    push esi
 ;
-    mov es:[di].udp_checksum,0
-    mov cx,es:[edi].udp_len
+    mov es:[edi].udp_checksum,0
+    movzx ecx,es:[edi].udp_len
     mov dx,cx
     xchg cl,ch
     add dx,1100h
     adc dx,0
     adc dx,0
-    mov si,di
-    sub si,8
+    mov esi,edi
+    sub esi,8
     lodsw
     add dx,ax
     lodsw
@@ -230,12 +181,13 @@ CalcUdpCheckSum    Proc near
     mov ax,dx
     adc ax,0
     adc ax,0
-    call CalcChecksum
+    call CalcCheckSum
     not ax
-    mov es:[di].udp_checksum,ax
+    mov es:[edi].udp_checksum,ax
 ;
-    pop si
-    pop dx
+    pop esi
+    pop edx
+    pop ecx
     ret
 CalcUdpCheckSum  Endp
         
@@ -245,18 +197,18 @@ CalcUdpCheckSum  Endp
 ;
 ;       Purpose:        Allocate query
 ;
-;       Returns:        BX          Query entry
+;       Returns:        EBX         Query entry
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 AllocateQuery   Proc near
-    push si
+    push esi
     RequestSpinlock ds:udp_spinlock
-    mov bx,ds:query_free
-    mov si,ds:[bx].udp_query_next
+    movzx ebx,ds:query_free
+    mov si,ds:[ebx].udp_query_next
     mov ds:query_free,si
     ReleaseSpinlock ds:udp_spinlock
-    pop si
+    pop esi
     ret
 AllocateQuery   Endp
 
@@ -266,18 +218,18 @@ AllocateQuery   Endp
 ;
 ;       Purpose:        Free query
 ;
-;       Parameters:         BX          Query entry
+;       Parameters:     EBX         Query entry
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 FreeQuery       Proc near
-    push si
+    push esi
     RequestSpinlock ds:udp_spinlock
     mov si,ds:query_free
-    mov ds:[bx].udp_query_next,si
+    mov ds:[ebx].udp_query_next,si
     mov ds:query_free,bx
     ReleaseSpinlock ds:udp_spinlock
-    pop si
+    pop esi
     ret
 FreeQuery       Endp
 
@@ -288,18 +240,18 @@ FreeQuery       Endp
 ;
 ;       Purpose:        Insert query
 ;
-;       Parameters:         BX          Query entry
+;       Parameters:     EBX         Query entry
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 InsertQuery     Proc near
-    push si
+    push esi
     RequestSpinlock ds:udp_spinlock
     mov si,ds:query_head
-    mov ds:[bx].udp_query_next,si
+    mov ds:[ebx].udp_query_next,si
     mov ds:query_head,bx
     ReleaseSpinlock ds:udp_spinlock
-    pop si
+    pop esi
     ret
 InsertQuery     Endp
 
@@ -310,37 +262,38 @@ InsertQuery     Endp
 ;
 ;       Purpose:        Remove query
 ;
-;       Parameters:         CX          Port #
+;       Parameters:     CX          Port #
 ;
-;       Returns:        BX          Query entry
+;       Returns:        EBX         Query entry
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 RemoveQuery     Proc near
-    push si
-    push di
+    push ecx
+    push esi
+    push edi
 ;
-    mov bx,OFFSET query_head
+    mov ebx,OFFSET query_head
     mov di,cx
-    mov cx,UDP_QUERY_ENTRIES
+    mov ecx,UDP_QUERY_ENTRIES
     RequestSpinlock ds:udp_spinlock
 
 remove_next:
-    mov si,bx
-    mov bx,ds:[bx].udp_query_next
-    or bx,bx
+    mov esi,ebx
+    movzx ebx,ds:[ebx].udp_query_next
+    or ebx,ebx
     je remove_fail
-;    
-    cmp di,ds:[bx].udp_query_port
+;
+    cmp di,ds:[ebx].udp_query_port
     je remove_this
 ;
-    loop remove_next    
+    loop remove_next
 ;
     jmp remove_fail
-    
+
 remove_this:
-    mov ax,ds:[bx].udp_query_next
-    mov ds:[si].udp_query_next,ax
+    mov ax,ds:[ebx].udp_query_next
+    mov ds:[esi].udp_query_next,ax
     ReleaseSpinlock ds:udp_spinlock
     clc
     jmp remove_done
@@ -350,8 +303,9 @@ remove_fail:
     stc
 
 remove_done:
-    pop di
-    pop si
+    pop edi
+    pop esi
+    pop ecx
     ret
 RemoveQuery     Endp
 
@@ -367,11 +321,11 @@ RemoveQuery     Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 Timeout Proc far
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     call RemoveQuery
     jc udp_timeout_done
-    mov bx,ds:[bx].udp_query_thread
+    mov bx,ds:[ebx].udp_query_thread
     Signal
 
 udp_timeout_done:
@@ -386,15 +340,15 @@ Timeout Endp
 ;       Purpose:        Start timer
 ;
 ;       Parameters:         EAX             Timeout in ms
-;                       BX              Query buf
+;                       EBX             Query buf
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 StartTimeout    Proc near
     push es
     push eax
-    push bx
-    push cx
+    push ebx
+    push ecx
     push edx
     push edi
 ;
@@ -403,23 +357,23 @@ StartTimeout    Proc near
     push edx
     push eax
     GetThread
-    mov ds:[bx].udp_query_thread,ax
-    mov ax,cs
-    mov es,ax
+    mov ds:[ebx].udp_query_thread,ax
+    mov eax,cs
+    mov es,eax
     GetSystemTime
     pop edi
     add eax,edi
     pop edi
     adc edx,edi
     mov edi,OFFSET Timeout
-    mov cx,ds:[bx].udp_query_port
-    mov bx,ds:[bx].udp_query_thread
+    movzx ecx,ds:[ebx].udp_query_port
+    mov bx,ds:[ebx].udp_query_thread
     StartTimer
 ;
     pop edi
     pop edx
-    pop cx
-    pop bx
+    pop ecx
+    pop ebx
     pop eax
     pop es
     ret
@@ -435,11 +389,11 @@ StartTimeout    Endp
 ;       Parameters:     EAX             Timeout in ms
 ;                       BX              destination port
 ;                       EDX             IP-address
-;                       CX              Number of bytes to send
+;                       ECX             Number of bytes to send
 ;                       ES:EDI          Query buffer
 ;
 ;       Returns:        NC              Ok
-;                       CX              Number of bytes received
+;                       ECX             Number of bytes received
 ;                       ES:EDI          Answer buffer
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -452,42 +406,42 @@ query_udp       Proc far
     push ds
     push fs
     push eax
-    push bx
-    push dx
+    push ebx
+    push edx
     push esi
 ;
     push es
     push ecx
     push edi
 ;
-    push bx
-    mov bx,es
-    mov fs,bx
-    mov bx,SEG data
-    mov ds,bx
+    push ebx
+    mov ebx,es
+    mov fs,ebx
+    mov ebx,SEG data
+    mov ds,ebx
     call AllocateQuery
-    or bx,bx
+    or ebx,ebx
     jz udp_query_pop_fail
 ;
     push ds
-    push ax
+    push eax
     push edi
-    mov ax,cs
-    mov ds,ax
+    mov eax,cs
+    mov ds,eax
     mov esi,OFFSET ip_options
     mov al,17
     mov ah,30
     add ecx,SIZE udp_header
     CreateIpHeader
     pop esi
-    pop ax
+    pop eax
     pop ds
     jc udp_query_pop_fail
-;       
-    pop dx
+;
+    pop edx
     xchg dl,dh
     mov es:[edi].udp_dest,dx
-    push cx
+    push ecx
 ;
     RequestSpinlock ds:udp_spinlock    
     mov cx,ds:curr_port
@@ -501,41 +455,41 @@ udp_query_port_ok:
     mov ds:curr_port,cx
     ReleaseSpinlock ds:udp_spinlock
 ;        
-    mov ds:[bx].udp_query_port,cx
+    mov ds:[ebx].udp_query_port,cx
     xchg cl,ch
     mov es:[edi].udp_source,cx
-    pop cx
+    pop ecx
 ;
     xchg cl,ch
     mov es:[edi].udp_len,cx
     xchg cl,ch
 ;
-    push cx
-    push di
-    sub cx,SIZE udp_header
-    add di,SIZE udp_header
+    push ecx
+    push edi
+    sub ecx,SIZE udp_header
+    add edi,SIZE udp_header
     rep movs byte ptr es:[edi],fs:[esi]
-    pop di
-    pop cx
+    pop edi
+    pop ecx
 ;
-    push ax
-    mov es:[di].udp_checksum,0
+    push eax
+    mov es:[edi].udp_checksum,0
     mov ax,cx
     xchg al,ah
     add ax,1100h
     adc ax,0
     adc ax,0
-    sub di,8
-    add cx,8
-    call CalcChecksum
+    sub edi,8
+    add ecx,8
+    call CalcCheckSum
     not ax
-    add di,8
-    mov es:[di].udp_checksum,ax
-    sub cx,8
-    pop ax
+    add edi,8
+    mov es:[edi].udp_checksum,ax
+    sub ecx,8
+    pop eax
 ;
-    mov ds:[bx].udp_query_sel,-1
-    mov ds:[bx].udp_query_offset,0
+    mov ds:[ebx].udp_query_sel,-1
+    mov ds:[ebx].udp_query_offset,0
     ClearSignal
     call InsertQuery
     call StartTimeout
@@ -543,24 +497,25 @@ udp_query_port_ok:
     WaitForSignal
 ;
     xor ax,ax
-    xchg ax,ds:[bx].udp_query_sel
+    xchg ax,ds:[ebx].udp_query_sel
     cmp ax,-1
     je udp_query_failed
 ;
-    mov es,ax
-    mov di,ds:[bx].udp_query_offset
-    movzx ecx,es:[di].udp_len
+    mov es,eax
+    movzx edi,ds:[ebx].udp_query_offset
+    movzx ecx,es:[edi].udp_len
     xchg cl,ch
-    sub cx,SIZE udp_header
-    add di,SIZE udp_header
+    sub ecx,SIZE udp_header
+    add edi,SIZE udp_header
     call FreeQuery
-    add sp,10
-    movzx edi,di
+    pop edx                     ; discard saved edi, ecx, es
+    pop edx
+    pop fs
     clc
     jmp udp_query_done
 
 udp_query_pop_fail:
-    pop dx
+    pop edx
 
 udp_query_failed:
     call FreeQuery
@@ -571,8 +526,8 @@ udp_query_failed:
 
 udp_query_done:
     pop esi
-    pop dx
-    pop bx
+    pop edx
+    pop ebx
     pop eax
     pop fs
     pop ds  
@@ -603,17 +558,17 @@ send_udp       Proc near
 ;
     push es
     push edi
-    push si
+    push esi
 ;
-    mov ax,cs
-    mov ds,ax
+    mov eax,cs
+    mov ds,eax
     mov esi,OFFSET ip_options
     mov al,17
     mov ah,30
     add ecx,SIZE udp_header
     CreateIpHeader
-;    
-    pop ax
+;
+    pop eax
     pop esi
     pop ds
     jc send_udp_done
@@ -643,9 +598,9 @@ send_udp       Proc near
     add ax,1100h
     adc ax,0
     adc ax,0
-    sub di,8
-    add cx,8
-    call CalcChecksum
+    sub edi,8
+    add ecx,8
+    call CalcCheckSum
     not ax
     add edi,8
     mov es:[edi].udp_checksum,ax
@@ -701,17 +656,17 @@ broadcast_driver_udp       Proc far
 ;
     push es
     push edi
-    push si
+    push esi
 ;
-    mov ax,cs
-    mov ds,ax
+    mov eax,cs
+    mov ds,eax
     mov esi,OFFSET ip_options
     mov al,17
     mov ah,30
     add ecx,SIZE udp_header
     CreateBroadcastIp
 ;    
-    pop ax
+    pop eax
     pop esi
     pop ds
     jc broadcast_driver_udp_done
@@ -741,9 +696,9 @@ broadcast_driver_udp       Proc far
     add ax,1100h
     adc ax,0
     adc ax,0
-    sub di,8
-    add cx,8
-    call CalcChecksum
+    sub edi,8
+    add ecx,8
+    call CalcCheckSum
     not ax
     add edi,8
     mov es:[edi].udp_checksum,ax
@@ -787,17 +742,17 @@ send_driver_udp       Proc far
 ;    
     push es
     push edi
-    push ax
+    push eax
 ;
-    mov ax,cs
-    mov ds,ax
+    mov eax,cs
+    mov ds,eax
     mov esi,OFFSET ip_options
     mov al,17
     mov ah,30
     add ecx,SIZE udp_header
     CreateDriverIp
 ;    
-    pop ax
+    pop eax
     pop esi
     pop ds
     jc send_driver_udp_pop_fail
@@ -827,9 +782,9 @@ send_driver_udp       Proc far
     add ax,1100h
     adc ax,0
     adc ax,0
-    sub di,8
-    add cx,8
-    call CalcChecksum
+    sub edi,8
+    add ecx,8
+    call CalcCheckSum
     not ax
     add edi,8
     mov es:[edi].udp_checksum,ax
@@ -858,7 +813,7 @@ send_driver_udp       Endp
 ;
 ;       Purpose:        Look for a listen request
 ;
-;       Parameters:         SI          local port
+;       Parameters:     SI              local port
 ;                       
 ;       Returns:        NC          connection found
 ;                       DS          listen request
@@ -867,10 +822,10 @@ send_driver_udp       Endp
 
 FindListen      Proc near
     push es
-    push ax
+    push eax
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:udp_section
     mov ax,ds:listen_list
 
@@ -892,12 +847,12 @@ find_listen_fail:
 
 find_listen_ok:
     LeaveSection ds:udp_section
-    mov ax,es
-    mov ds,ax
+    mov eax,es
+    mov ds,eax
     clc
 
 find_listen_done:
-    pop ax
+    pop eax
     pop es
     ret
 FindListen      Endp
@@ -923,28 +878,28 @@ listen_udp_port Proc far
     push ds
     push es
     push eax
-    push cx
+    push ecx
 ;
-    mov cx,es
+    mov ecx,es
     mov eax,SIZE udp_listen
     AllocateSmallGlobalMem
     mov dword ptr es:udp_listen_callback,edi
     mov word ptr es:udp_listen_callback+4,cx
     mov es:udp_listen_port,si
 ;
-    mov ax,es
-    mov ds,ax
+    mov eax,es
+    mov ds,eax
     InitSection ds:udp_listen_section
 ;       
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:udp_section
     mov ax,ds:listen_list
     mov es:udp_listen_next,ax
     mov ds:listen_list,es
     LeaveSection ds:udp_section
 ;
-    pop cx
+    pop ecx
     pop eax
     pop es
     pop ds  
@@ -971,8 +926,8 @@ broadcast_listen_callback   Proc far
     push ds
     push eax
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     mov ax,ds:bq_thread
     or ax,ax
     jz blcDone
@@ -982,7 +937,7 @@ broadcast_listen_callback   Proc far
     push esi
 ;
     movzx ecx,cx
-    mov ax,es    
+    mov eax,es
     mov fs,ax
     mov esi,edi
 ;
@@ -999,11 +954,11 @@ broadcast_listen_callback   Proc far
     pop fs
     pop es
 ;
-    push bx
+    push ebx
     xor bx,bx
     xchg bx,ds:bq_thread
     Signal
-    pop bx                
+    pop ebx
 
 blcDone:
     xor ecx,ecx
@@ -1030,8 +985,8 @@ broadcast_udp_callback    Proc far
     push es
     pushad
 ;    
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     mov si,ds:bq_source_port
     mov bx,ds:bq_dest_port
     mov ecx,ds:bq_req_size
@@ -1066,8 +1021,8 @@ broadcast_udp Proc near
     push ecx
     push edi
 ;           
-    mov ax,SEG data
-    mov ds,ax    
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:bq_section
 ;
     mov ds:bq_req_size,ecx
@@ -1076,8 +1031,8 @@ broadcast_udp Proc near
     mov ds:bq_dest_port,bx  
     mov ds:bq_source_port,si  
 ;    
-    mov ax,cs
-    mov es,ax
+    mov eax,cs
+    mov es,eax
     mov edi,OFFSET broadcast_udp_callback
     NetBroadcast
 ;    
@@ -1125,8 +1080,8 @@ broadcast_send_callback    Proc far
     push es
     pushad
 ;    
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     mov si,BROADCAST_QUERY_PORT
     mov bx,ds:bq_dest_port
     mov ecx,ds:bq_req_size
@@ -1163,11 +1118,11 @@ broadcast_query_udp Proc near
     push fs
     push ecx
 ;
-    mov ax,ds
-    mov fs,ax 
+    mov eax,ds
+    mov fs,eax
 ;           
-    mov ax,SEG data
-    mov ds,ax    
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:bq_section
 ;
     mov ds:bq_req_size,ecx
@@ -1185,8 +1140,8 @@ broadcast_query_udp Proc near
     push es
     push edi
 ;
-    mov ax,cs
-    mov es,ax
+    mov eax,cs
+    mov es,eax
     mov edi,OFFSET broadcast_listen_callback
     ListenUdpPort
 ;
@@ -1197,16 +1152,16 @@ bquListenOk:
     push es
     push edi
 ;    
-    mov ax,cs
-    mov es,ax
+    mov eax,cs
+    mov es,eax
     mov edi,OFFSET broadcast_send_callback
     NetBroadcast
 ;
     pop edi
     pop es
 ;
-    mov ax,SEG data
-    mov ds,ax    
+    mov eax,SEG data
+    mov ds,eax
 ;
     mov eax,1193
     mul edx
@@ -1308,15 +1263,15 @@ CreateConnection    Proc near
     mov es:udp_data_size,0
     mov es:udp_wait,0
 ;       
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:udp_section
     mov dx,ds:connection_list
     mov es:udp_next,dx
     mov ds:connection_list,es
     LeaveSection ds:udp_section
 ;
-    mov ax,es
+    mov eax,es
 ;    
     pop es
     pop ds
@@ -1336,16 +1291,17 @@ CreateConnection    Endp
 
 DeleteConnection    Proc near
     push es
-    push ax
-    push bx
+    push eax
+    push ebx
     push ecx
     push edx
 ;
     push ds
+    mov bx,ds                   ; connection selector to unlink
     mov dx,ds:udp_next
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:udp_section    
 ;
     mov ax,ds:connection_list
@@ -1371,8 +1327,8 @@ delete_connect_loop:
     mov ds:udp_next,ax
 
 delete_connect_unlinked:
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     LeaveSection ds:udp_section
 ;    
     pop ds
@@ -1388,14 +1344,14 @@ delete_connect_unlinked:
     FreeMem
 
 delete_data_freed:        
-    mov ax,ds
-    mov es,ax
+    mov eax,ds
+    mov es,eax
     FreeMem
 ;
     pop edx
     pop ecx
-    pop bx
-    pop ax
+    pop ebx
+    pop eax
     pop es
     ret
 DeleteConnection    Endp
@@ -1420,8 +1376,8 @@ FindConnection  Proc near
     push ds
     push es
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:udp_section
     mov ax,ds:connection_list
 
@@ -1466,7 +1422,7 @@ FindConnection  Endp
 ;
 ;       Parameters:     AX          Connection selector
 ;                       CX          Size of data
-;                       ES:DI       Data
+;                       ES:EDI      Data
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -1474,11 +1430,11 @@ UpdateConnection  Proc near
     push ds
     push es
     push fs
-    pusha
+    pushad
 ;
-    mov si,es
-    mov fs,si
-    mov si,di
+    mov esi,es
+    mov fs,esi
+    mov esi,edi
 ;
     mov ds,ax
     EnterSection ds:udp_conn_section
@@ -1495,8 +1451,9 @@ update_conn_add:
     mov ds:udp_data_sel,es
     mov ds:udp_data_size,cx
 ;    
-    xor di,di
-    rep movs es:[di],fs:[si]    
+    xor edi,edi
+    movzx ecx,cx
+    rep movs byte ptr es:[edi],fs:[esi]
 ;
     LeaveSection ds:udp_conn_section
 ;
@@ -1509,7 +1466,7 @@ update_conn_add:
     SignalWait
 
 update_conn_done:
-    popa
+    popad
     pop fs
     pop es
     pop ds    
@@ -1536,8 +1493,8 @@ open_udp_connection_name    DB 'Open UDP Connection',0
 
 open_udp_connection     Proc far
     push ds
-    push ax
-    push dx
+    push eax
+    push edx
 ;    
     call CreateConnection
     mov dx,ax
@@ -1550,8 +1507,8 @@ open_udp_connection     Proc far
     mov bx,ds:[ebx].hh_handle
     clc
 ;    
-    pop dx
-    pop ax
+    pop edx
+    pop eax
     pop ds
     retf32
 open_udp_connection     Endp
@@ -1570,15 +1527,16 @@ close_udp_connection_name DB 'Close UDP Connection',0
 
 close_udp_connection    Proc far
     push ds
-    push ax
+    push eax
 ;
     mov ax,UDP_SOCKET_HANDLE
     DerefHandle
     jc close_udp_done
 ;
-    push word ptr [ebx].udp_handle_sel
+    movzx eax,[ebx].udp_handle_sel
+    push eax
     FreeHandle
-    pop ax
+    pop eax
 ;    
     or ax,ax
     stc
@@ -1588,7 +1546,7 @@ close_udp_connection    Proc far
     call DeleteConnection
 
 close_udp_done:    
-    pop ax
+    pop eax
     pop ds
     retf32
 close_udp_connection    Endp
@@ -1615,7 +1573,7 @@ send_udp_connection       Proc near
 ;
     mov ax,UDP_SOCKET_HANDLE
     DerefHandle
-    jc send_udp_done
+    jc send_udp_conn_done
 ;    
     mov ax,[ebx].udp_handle_sel
     or ax,ax
@@ -1627,8 +1585,8 @@ send_udp_connection       Proc near
     push edi
 ;
     mov edx,fs:udp_remote_ip
-    mov ax,cs
-    mov ds,ax
+    mov eax,cs
+    mov ds,eax
     mov esi,OFFSET ip_options
     mov al,17
     mov ah,30
@@ -1665,9 +1623,9 @@ send_udp_connection       Proc near
     add ax,1100h
     adc ax,0
     adc ax,0
-    sub di,8
-    add cx,8
-    call CalcChecksum
+    sub edi,8
+    add ecx,8
+    call CalcCheckSum
     not ax
     add edi,8
     mov es:[edi].udp_checksum,ax
@@ -1718,7 +1676,7 @@ peek_udp_connection_name DB 'Peek UDP Connection',0
 
 peek_udp_connection    Proc far
     push ds
-    push ax
+    push eax
 ;
     mov ax,UDP_SOCKET_HANDLE
     DerefHandle
@@ -1734,7 +1692,7 @@ peek_udp_connection    Proc far
     clc
 
 peek_udp_done:    
-    pop ax
+    pop eax
     pop ds
     retf32
 peek_udp_connection    Endp
@@ -1792,10 +1750,10 @@ read_udp_do:
     xor esi,esi
     rep movs byte ptr es:[edi],ds:[esi]
 ;
-    mov cx,ds
-    mov es,cx
-    xor cx,cx
-    mov es,cx
+    mov ecx,ds
+    mov es,ecx
+    xor ecx,ecx
+    mov ds,ecx
     FreeMem    
 ;
     pop es
@@ -1848,7 +1806,7 @@ read_udp_connection32   Endp
 
 start_wait_for_connection       PROC far
     push ds
-    push ax
+    push eax
     push ebx
 ;
     mov bx,es:uw_handle
@@ -1872,7 +1830,7 @@ start_wait_for_connection       PROC far
 
 start_wait_for_done:
     pop ebx
-    pop ax
+    pop eax
     pop ds
     retf32
 start_wait_for_connection Endp
@@ -1890,7 +1848,7 @@ start_wait_for_connection Endp
 
 stop_wait_for_connection    PROC far
     push ds
-    push ax
+    push eax
     push ebx
 ;
     mov bx,es:uw_handle
@@ -1907,7 +1865,7 @@ stop_wait_for_connection    PROC far
 
 stop_wait_done:
     pop ebx
-    pop ax
+    pop eax
     pop ds
     retf32
 stop_wait_for_connection Endp
@@ -1944,7 +1902,7 @@ clear_connection Endp
 
 is_connection_idle      PROC far
     push ds
-    push ax
+    push eax
     push ebx
 ;
     mov bx,es:uw_handle
@@ -1957,6 +1915,7 @@ is_connection_idle      PROC far
     stc
     jz is_idle_done
 ;
+    mov ds,ax
     mov ax,ds:udp_data_sel
     or ax,ax
     clc
@@ -1966,7 +1925,7 @@ is_connection_idle      PROC far
 
 is_idle_done:
     pop ebx
-    pop ax
+    pop eax
     pop ds
     retf32
 is_connection_idle Endp
@@ -1998,13 +1957,13 @@ add_wait_for_udp_connection     PROC far
     push eax
     push edi
 ;
-    push ax
-    mov ax,cs
-    mov es,ax
+    push eax
+    mov eax,cs
+    mov es,eax
     mov ax,SIZE udp_wait_header - SIZE wait_obj_header
     mov edi,OFFSET add_wait_tab
     AddWait
-    pop ax
+    pop eax
     jc add_wait_done
 ;
     mov es:uw_handle,ax
@@ -2034,21 +1993,23 @@ add_wait_for_udp_connection     ENDP
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 Receive Proc far
-    push ax
-    push bx
-    push cx
-    push dx
-    push si
-    push di
+    push eax
+    push ebx
+    push ecx
+    push edx
+    push esi
+    push edi
 ;
-    push dx
-    push di
+    movzx ecx,cx
+;
+    push edx
+    push edi
     mov dx,cx
     xchg dl,dh
     add dx,1100h
     adc dx,0
     adc dx,0
-    sub si,8
+    sub esi,8
     lodsw
     add dx,ax
     lodsw
@@ -2060,17 +2021,17 @@ Receive Proc far
     mov ax,dx
     adc ax,0
     adc ax,0
-    mov si,di
-    call CalcChecksum
+    mov esi,edi
+    call CalcCheckSum
     not ax
     or al,ah
-    pop di
-    pop dx
+    pop edi
+    pop edx
     jnz receive_free
 ;
-    mov ax,SEG data
-    mov ds,ax
-    mov ax,es:[di].udp_source
+    mov eax,SEG data
+    mov ds,eax
+    mov ax,es:[edi].udp_source
     xchg al,ah
 ;
     cmp ax,67
@@ -2087,58 +2048,58 @@ receive_not_cl_dhcp:
     jmp receive_free
 
 receive_not_dhcp:
-    mov ax,es:[di].udp_dest
+    mov ax,es:[edi].udp_dest
     xchg al,ah
     test ax,8000h
     jz receive_not_query
 ;
-    push cx
+    push ecx
     mov cx,ax
     call RemoveQuery
-    pop cx
+    pop ecx
     jc receive_free
 ;
-    mov ax,ds:[bx].udp_query_sel
+    mov ax,ds:[ebx].udp_query_sel
     cmp ax,-1
     jne receive_free
 ;
     push es
     push ds
 ;
-    mov ax,es
-    mov ds,ax
-    mov si,di
+    mov eax,es
+    mov ds,eax
+    mov esi,edi
 ;
-    movzx eax,cx
+    mov eax,ecx
     AllocateSmallGlobalMem
-    xor di,di
-    rep movs byte ptr es:[di],ds:[si]
-; 
+    xor edi,edi
+    rep movs byte ptr es:[edi],ds:[esi]
+;
     pop ds
-    mov ds:[bx].udp_query_offset,0
-    mov ds:[bx].udp_query_sel,es
-    mov bx,ds:[bx].udp_query_thread
+    mov ds:[ebx].udp_query_offset,0
+    mov ds:[ebx].udp_query_sel,es
+    mov bx,ds:[ebx].udp_query_thread
     StopTimer
     Signal
     pop es
     jmp receive_free
 
 receive_not_query:
-    push di
-    mov ax,es:[di].udp_dest
+    push edi
+    mov ax,es:[edi].udp_dest
     xchg al,ah
     mov si,ax
-    mov ax,es:[di].udp_source
+    mov ax,es:[edi].udp_source
     xchg al,ah
     mov di,ax
     call FindConnection
-    pop di
+    pop edi
     jc receive_not_conn
 ;
-    mov cx,es:[di].udp_len
+    movzx ecx,es:[edi].udp_len
     xchg cl,ch
-    sub cx,SIZE udp_header
-    add di,SIZE udp_header
+    sub ecx,SIZE udp_header
+    add edi,SIZE udp_header
     call UpdateConnection
     jmp receive_free
 
@@ -2150,92 +2111,91 @@ receive_not_conn:
     push es
     push edi
 ;
-    mov ax,es:[di].udp_source
+    mov ax,es:[edi].udp_source
     xchg al,ah
 ;
-    mov cx,es:[di].udp_len
+    movzx ecx,es:[edi].udp_len
     xchg cl,ch
-    sub cx,SIZE udp_header
-    add di,SIZE udp_header
-    movzx edi,di
+    sub ecx,SIZE udp_header
+    add edi,SIZE udp_header
     call fword ptr ds:udp_listen_callback
 ;
-    mov ax,es
+    mov eax,es
 ;
     pop edi
     pop es
     pop ds
 ;
-    or cx,cx
+    movzx ecx,cx
+    or ecx,ecx
     jz receive_free
-;    
-    mov fs,ax
+;
+    mov fs,eax
     mov edx,es:ip_source
     push es
-    push di
-    mov ax,cs
-    mov ds,ax
+    push edi
+    mov eax,cs
+    mov ds,eax
     mov esi,OFFSET ip_options
     mov al,17
     mov ah,30
-    add cx,SIZE udp_header
-    movzx ecx,cx
+    add ecx,SIZE udp_header
     CreateIpHeader
-    pop si
+    pop esi
     jc receive_pop_free
 ;
-    push cx
-    push si
-    push di
-    sub cx,SIZE udp_header
-    xor si,si
-    add di,SIZE udp_header
-    rep movs byte ptr es:[di],fs:[si]
-    pop di
-    pop si
-    pop cx
+    push ecx
+    push esi
+    push edi
+    sub ecx,SIZE udp_header
+    xor esi,esi
+    add edi,SIZE udp_header
+    rep movs byte ptr es:[edi],fs:[esi]
+    pop edi
+    pop esi
+    pop ecx
 ;
     pop ds
-    mov ax,ds:[si].udp_source
-    mov es:[di].udp_dest,ax
-    mov ax,ds:[si].udp_dest
-    mov es:[di].udp_source,ax
+    mov ax,ds:[esi].udp_source
+    mov es:[edi].udp_dest,ax
+    mov ax,ds:[esi].udp_dest
+    mov es:[edi].udp_source,ax
     xchg cl,ch
-    mov es:[di].udp_len,cx
+    mov es:[edi].udp_len,cx
     xchg cl,ch
 ;
-    mov es:[di].udp_checksum,0
+    mov es:[edi].udp_checksum,0
     mov ax,cx
     xchg al,ah
     add ax,1100h
     adc ax,0
     adc ax,0
-    sub di,8
-    add cx,8
-    call CalcChecksum
+    sub edi,8
+    add ecx,8
+    call CalcCheckSum
     not ax
-    add di,8
-    mov es:[di].udp_checksum,ax
+    add edi,8
+    mov es:[edi].udp_checksum,ax
     SendIp
-    mov ax,fs
-    mov es,ax
-    xor ax,ax
-    mov fs,ax
+    mov eax,fs
+    mov es,eax
+    xor eax,eax
+    mov fs,eax
     FreeMem
-    mov ax,ds
-    mov es,ax
+    mov eax,ds
+    mov es,eax
     jmp receive_free
 
 receive_pop_free:
     pop es
 
 receive_free:
-    pop di
-    pop si
-    pop dx
-    pop cx
-    pop bx
-    pop ax
+    pop edi
+    pop esi
+    pop edx
+    pop ecx
+    pop ebx
+    pop eax
     retf32
 Receive Endp
         
@@ -2246,8 +2206,8 @@ Receive Endp
 ;   Purpose:        UDP listen callback
 ;
 ;   Parameters:     DS      Listen struct
-;                   ES:DI   UDP data
-;                   CX      Size of UDP data
+;                   ES:EDI  UDP data
+;                   ECX     Size of UDP data
 ;                   EDX     IP
 ;                   AX      Source
 ;
@@ -2258,18 +2218,19 @@ Receive Endp
 UdpListenCallback   Proc far
     push ds
     push es
-    push bx
-    push si
-    push di
+    push ebx
+    push esi
+    push edi
 ;    
     mov bx,ax
 ;
     push ds
-    mov ax,es
-    mov ds,ax
-    mov si,di
+    mov eax,es
+    mov ds,eax
+    mov esi,edi
 ;    
-    movzx eax,cx
+    movzx ecx,cx
+    mov eax,ecx
     add eax,OFFSET listen_data
     AllocateSmallGlobalMem
 ;
@@ -2277,22 +2238,22 @@ UdpListenCallback   Proc far
     mov es:listen_ip,edx
     mov es:listen_port,bx
 ;
-    mov di,OFFSET listen_data
-    rep movsb
+    mov edi,OFFSET listen_data
+    rep movs byte ptr es:[edi],ds:[esi]
     pop ds
 ;
     mov dx,es
     EnterSection ds:udp_listen_section
     mov es,ds:udp_listen_data
-    mov cx,ds:udp_listen_size
-    xor di,di
+    movzx ecx,ds:udp_listen_size
+    xor edi,edi
 
 ulcLoop:
-    mov ax,es:[di]
+    mov ax,es:[edi]
     or ax,ax
     jz ulcFound
 ;
-    add di,2
+    add edi,2
     loop ulcLoop
 ;
     LeaveSection ds:udp_listen_section
@@ -2301,7 +2262,7 @@ ulcLoop:
     jmp ulcDone
 
 ulcFound:
-    mov es:[di],dx        
+    mov es:[edi],dx
     LeaveSection ds:udp_listen_section
 ;
     xor ax,ax
@@ -2313,11 +2274,11 @@ ulcFound:
     SignalWait    
         
 ulcDone:
-    xor cx,cx
+    xor ecx,ecx
 ;
-    pop di
-    pop si
-    pop bx
+    pop edi
+    pop esi
+    pop ebx
     pop es
     pop ds
     retf32
@@ -2342,9 +2303,9 @@ create_udp_listen       Proc far
     push ds
     push es
     push eax
-    push cx
-    push dx
-    push di
+    push ecx
+    push edx
+    push edi
 ;
     or ax,ax
     jnz culBufNotZero
@@ -2358,15 +2319,15 @@ culBufNotZero:
     mov ax,16    
 
 culBufOk:    
-    push ax
+    push eax
 ;
-    mov cx,ax
+    movzx ecx,ax
     movzx eax,ax
     shl eax,1
     AllocateSmallGlobalMem
-    xor di,di
+    xor edi,edi
     xor ax,ax
-    rep stosw
+    rep stos word ptr es:[edi]
     mov dx,es
 ;       
     mov eax,SIZE udp_listen
@@ -2377,15 +2338,15 @@ culBufOk:
     mov es:udp_listen_data,dx
     mov es:udp_listen_wait_obj,0
 ;
-    pop ax
+    pop eax
     mov es:udp_listen_size,ax    
 ;
-    mov ax,es
-    mov ds,ax
+    mov eax,es
+    mov ds,eax
     InitSection ds:udp_listen_section
 ;       
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     EnterSection ds:udp_section
     mov ax,ds:listen_list
     mov es:udp_listen_next,ax
@@ -2399,9 +2360,9 @@ culBufOk:
     mov [ebx].hh_sign,UDP_LISTEN_HANDLE
     mov bx,[ebx].hh_handle
 ;       
-    pop di
-    pop dx
-    pop cx
+    pop edi
+    pop edx
+    pop ecx
     pop eax
     pop es
     pop ds
@@ -2425,8 +2386,8 @@ get_udp_listen_size_name     DB 'Get UDP Listen Size',0
 get_udp_listen_size  Proc far
     push ds
     push ebx
-    push cx
-    push dx
+    push ecx
+    push edx
 ;
     mov ax,UDP_LISTEN_HANDLE
     DerefHandle
@@ -2434,7 +2395,7 @@ get_udp_listen_size  Proc far
 ;    
     mov ax,[ebx].listen_handle_sel
     or ax,ax
-    jc get_udp_listen_size_fail
+    jz get_udp_listen_size_fail
 ;
     mov ds,ax
     mov ds,ds:udp_listen_data
@@ -2452,8 +2413,8 @@ get_udp_listen_size_fail:
     stc
 
 get_udp_listen_size_done:
-    pop dx
-    pop cx
+    pop edx
+    pop ecx
     pop ebx
     pop ds  
     retf32
@@ -2476,8 +2437,8 @@ get_udp_listen_ip_name     DB 'Get UDP Listen IP',0
 get_udp_listen_ip  Proc far
     push ds
     push ebx
-    push cx
-    push dx
+    push ecx
+    push edx
 ;
     mov ax,UDP_LISTEN_HANDLE
     DerefHandle
@@ -2485,7 +2446,7 @@ get_udp_listen_ip  Proc far
 ;    
     mov ax,[ebx].listen_handle_sel
     or ax,ax
-    jc get_udp_listen_ip_fail
+    jz get_udp_listen_ip_fail
 ;
     mov ds,ax
     mov ds,ds:udp_listen_data
@@ -2503,8 +2464,8 @@ get_udp_listen_ip_fail:
     stc
 
 get_udp_listen_ip_done:
-    pop dx
-    pop cx
+    pop edx
+    pop ecx
     pop ebx
     pop ds  
     retf32
@@ -2527,8 +2488,8 @@ get_udp_listen_port_name     DB 'Get UDP Listen Port',0
 get_udp_listen_port  Proc far
     push ds
     push ebx
-    push cx
-    push dx
+    push ecx
+    push edx
 ;
     mov ax,UDP_LISTEN_HANDLE
     DerefHandle
@@ -2536,7 +2497,7 @@ get_udp_listen_port  Proc far
 ;    
     mov ax,[ebx].listen_handle_sel
     or ax,ax
-    jc get_udp_listen_port_fail
+    jz get_udp_listen_port_fail
 ;
     mov ds,ax
     mov ds,ds:udp_listen_data
@@ -2554,8 +2515,8 @@ get_udp_listen_port_fail:
     stc
 
 get_udp_listen_port_done:
-    pop dx
-    pop cx
+    pop edx
+    pop ecx
     pop ebx
     pop ds  
     retf32
@@ -2590,7 +2551,7 @@ get_udp_listen_data       Proc near
 ;    
     mov ax,[ebx].listen_handle_sel
     or ax,ax
-    jc get_udp_listen_data_fail
+    jz get_udp_listen_data_fail
 ;
     mov ds,ax
     mov ds,ds:udp_listen_data
@@ -2659,10 +2620,10 @@ clear_udp_listen  Proc far
     push ds
     push es
     push ebx
-    push cx
-    push dx
-    push si
-    push di
+    push ecx
+    push edx
+    push esi
+    push edi
 ;
     mov ax,UDP_LISTEN_HANDLE
     DerefHandle
@@ -2670,14 +2631,14 @@ clear_udp_listen  Proc far
 ;    
     mov ax,[ebx].listen_handle_sel
     or ax,ax
-    jc clear_udp_listen_done
+    jz clear_udp_listen_done
 ;
     mov ds,ax
     mov es,ds:udp_listen_data
-    mov cx,ds:udp_listen_size
-    xor di,di
-    mov si,2
-    mov ax,es:[di]
+    movzx ecx,ds:udp_listen_size
+    xor edi,edi
+    mov esi,2
+    mov ax,es:[edi]
     or ax,ax
     jz clear_udp_listen_done
 ;
@@ -2687,17 +2648,17 @@ clear_udp_listen  Proc far
     pop es
 ;    
     EnterSection ds:udp_listen_section
-    dec cx
-    rep movs word ptr es:[di],es:[si]
+    dec ecx
+    rep movs word ptr es:[edi],es:[esi]
     xor ax,ax
-    stosw
+    stos word ptr es:[edi]
     LeaveSection ds:udp_listen_section
 
 clear_udp_listen_done:
-    pop di
-    pop si
-    pop dx
-    pop cx
+    pop edi
+    pop esi
+    pop edx
+    pop ecx
     pop ebx
     pop es
     pop ds  
@@ -2733,8 +2694,8 @@ close_udp_listen    Proc far
     stc
     jz close_udp_listen_handle
 ;
-    mov ax,SEG data
-    mov ds,ax
+    mov eax,SEG data
+    mov ds,eax
     xor cx,cx
     mov es,cx    
     EnterSection ds:udp_section
@@ -2773,9 +2734,9 @@ close_udp_listen_delete:
     LeaveSection ds:udp_section
 ;
     mov ds,dx
-    mov cx,ds:udp_listen_size
+    movzx ecx,ds:udp_listen_size
     mov ds,ds:udp_listen_data
-    xor si,si
+    xor esi,esi
 
 close_udp_listen_del_loop:
     lodsw
@@ -2827,7 +2788,7 @@ close_udp_listen    Endp
 
 start_wait_for_listen   PROC far
     push ds
-    push ax
+    push eax
     push ebx
 ;
     mov bx,es:ulw_handle
@@ -2854,7 +2815,7 @@ start_wait_for_listen   PROC far
 
 start_wait_for_listen_done:
     pop ebx
-    pop ax
+    pop eax
     pop ds
     retf32
 start_wait_for_listen Endp
@@ -2872,7 +2833,7 @@ start_wait_for_listen Endp
 
 stop_wait_for_listen    PROC far
     push ds
-    push ax
+    push eax
     push ebx
 ;
     mov bx,es:ulw_handle
@@ -2889,7 +2850,7 @@ stop_wait_for_listen    PROC far
 
 stop_wait_listen_done:
     pop ebx
-    pop ax
+    pop eax
     pop ds
     retf32
 stop_wait_for_listen Endp
@@ -2922,7 +2883,7 @@ clear_listen Endp
 
 is_listen_idle  PROC far
     push ds
-    push ax
+    push eax
     push ebx
 ;
     mov bx,es:ulw_handle
@@ -2946,7 +2907,7 @@ is_listen_idle  PROC far
 
 is_listen_idle_done:
     pop ebx
-    pop ax
+    pop eax
     pop ds
     retf32
 is_listen_idle Endp
@@ -2978,13 +2939,13 @@ add_wait_for_udp_listen PROC far
     push eax
     push edi
 ;
-    push ax
-    mov ax,cs
-    mov es,ax
+    push eax
+    mov eax,cs
+    mov es,eax
     mov ax,SIZE udp_listen_header - SIZE wait_obj_header
     mov edi,OFFSET add_wait_listen_tab
     AddWait
-    pop ax
+    pop eax
     jc add_wait_listen_done
 ;
     mov es:ulw_handle,ax
@@ -3150,33 +3111,33 @@ connect_udp_socket	Endp
 init_task_udp    PROC near
     push ds
     push es
-    pusha
+    pushad
 ;
-    mov bx,SEG data
-    mov ds,bx
-    mov es,bx
+    mov ebx,SEG data
+    mov ds,ebx
+    mov es,ebx
 ;
     InitSection ds:udp_section
     InitSection ds:bq_section
     InitSpinlock ds:udp_spinlock
     mov ds:listen_list,0
     mov ds:connection_list,0
-    mov cx,UDP_QUERY_ENTRIES - 1
-    mov bx,OFFSET udp_queries
+    mov ecx,UDP_QUERY_ENTRIES - 1
+    mov ebx,OFFSET udp_queries
     mov ds:query_head,0
     mov ds:query_free,bx
 query_list_create:
-    mov ax,bx
-    add ax,SIZE udp_query
-    mov ds:[bx].udp_query_next,ax
-    mov bx,ax
+    mov eax,ebx
+    add eax,SIZE udp_query
+    mov ds:[ebx].udp_query_next,ax
+    mov ebx,eax
     loop query_list_create
-    mov ds:[bx].udp_query_next,0
+    mov ds:[ebx].udp_query_next,0
     mov ds:curr_port,7FFFh
 ;
-    mov ax,cs
-    mov ds,ax
-    mov es,ax
+    mov eax,cs
+    mov ds,eax
+    mov es,eax
 ;
     mov esi,OFFSET broadcast_driver_udp
     mov edi,OFFSET broadcast_driver_udp_name
@@ -3356,7 +3317,7 @@ query_list_create:
     mov edi,OFFSET Receive
     HookIp
 ;
-    popa
+    popad
     pop es
     pop ds
     ret
