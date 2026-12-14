@@ -35,10 +35,13 @@
 #define DNS_FLAG_RESPONSE   0x8000
 #define DNS_FLAG_OPCODE     0x7800
 #define DNS_FLAG_AUTHORITY  0x0400
+#define DNS_FLAG_TRUNCATED  0x0200
 #define DNS_FLAG_RECURSION  0x0100
+#define DNS_FLAG_RCODE      0x000F
 
 #define DNS_TYPE_A          1
 #define DNS_TYPE_PTR        12
+#define DNS_TYPE_NSEC       47
 #define DNS_TYPE_ANY        255
 
 #define DNS_CLASS_IN        1
