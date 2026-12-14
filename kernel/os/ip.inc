@@ -51,13 +51,3 @@ prot_id				DB ?
 
 ip_protocol_data	ENDS
 
-host_entry	STRUC
-
-host_next		DW ?
-host_section 	section_typ <>
-host_addr		DD ?
-host_rtm		DD ?
-host_rtt		DD ?
-host_rto		DD ?
-
-host_entry	ENDS

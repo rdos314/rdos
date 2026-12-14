@@ -496,8 +496,10 @@ QueryMailslot   Proc near
         pop es
 ;
         push ds
-        mov ds,ds:shd_host
+        push ebx
+        mov ebx,ds:shd_host
         GetHostTimeout
+        pop ebx
         mov ds,bx
         mov ds:vm_name_timeout,eax
 ;
@@ -810,8 +812,10 @@ dequeue_active_conn_ok:
         mov gs:l_send_time,eax
         push ds
         mov ds,ds:vm_host
-        mov ds,ds:shd_host
+        push ebx
+        mov ebx,ds:shd_host
         GetHostTimeout
+        pop ebx
         mov gs:l_timeout,eax
         pop ds
         call SendData   
@@ -914,8 +918,10 @@ activate_mailslot_loop:
         mov gs:l_send_time,eax
         push ds
         mov ds,ds:vm_host
-        mov ds,ds:shd_host
+        push ebx
+        mov ebx,ds:shd_host
         GetHostTimeout
+        pop ebx
         mov gs:l_timeout,eax
         pop ds
         call SendData
@@ -1208,8 +1214,10 @@ SendToSmp       Proc near
         mov gs:l_send_time,eax
         push ds
         mov ds,ds:vm_host
-        mov ds,ds:shd_host
+        push ebx
+        mov ebx,ds:shd_host
         GetHostTimeout
+        pop ebx
         mov gs:l_timeout,eax
         pop ds
         call SendData
@@ -1660,8 +1668,10 @@ handle_reset_do:
         LeaveSection ds:m_section
 ;
         push ds
-        mov ds,fs:shd_host
+        push ebx
+        mov ebx,fs:shd_host
         GetHostTimeout
+        pop ebx
         pop ds
         mov ds:vm_name_timeout,eax
 ;
@@ -1713,8 +1723,10 @@ HandleName      Proc near
 ;
         push ds
         mov ds,ds:vm_host
-        mov ds,ds:shd_host
+        push ebx
+        mov ebx,ds:shd_host
         UpdateRoundTripTime
+        pop ebx
         pop ds
 
 handle_name_rtt_done:           

@@ -76,6 +76,6 @@ shd_response_time	DD ?,?
 shd_mailslot_list	DW ?
 shd_response_list	DW ?
 shd_perform_list	DW ?
-shd_host			DW ?
+shd_host			DD ?		; IP cache entry
 
 smp_host_data	ENDS

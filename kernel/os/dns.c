@@ -33,6 +33,7 @@
 
 #include "rdos.h"
 #include "rdosdev.h"
+#include "ipcache.h"
 
 #define DNS_PORT            53
 #define DNS_TIMEOUT         2000
@@ -76,20 +77,6 @@ union TDnsPair
     long long Both;
     long Ip[2];
 };
-
-/* IP cache (ipcache.asm) */
-
-extern long CacheFindIpByName(const char *name);
-#pragma aux CacheFindIpByName parm [es edi] value [eax] modify [eax]
-
-extern char *CacheFindNameByIp(long ip);
-#pragma aux CacheFindNameByIp parm [edx] value [dx eax] modify [eax edx]
-
-extern int GetHostNameSize(const char *name);
-#pragma aux GetHostNameSize "*" parm [es edi] value [ecx] modify [ecx]
-
-extern void DefineHostByName(long ip, const char *name);
-#pragma aux DefineHostByName "*" parm [edx] [es edi] modify [eax ebx ecx edx esi edi es fs gs]
 
 /* environment (ip.asm) */
 
@@ -578,30 +565,6 @@ static char *AppendNum(char *p, int val)
 
 /*##########################################################################
 #
-#   Name       : CopyName
-#
-#   Purpose....: Copy name, including terminator if it fits
-#
-#   Returns....: Bytes copied
-#
-##########################################################################*/
-static int CopyName(char *dst, int size, const char *src)
-{
-    int count = 0;
-    char ch;
-
-    while (count < size)
-    {
-        ch = src[count];
-        dst[count++] = ch;
-        if (!ch)
-            break;
-    }
-    return count;
-}
-
-/*##########################################################################
-#
 #   Name       : IpToName
 #
 #   Purpose....: Convert IP address to host name
@@ -615,14 +578,13 @@ static int IpToName(long ip, char *buf, int size)
     const unsigned char *octet = (const unsigned char *)&ip;
     char revname[32];
     char *p;
-    char *name;
     unsigned char *req;
     int reqsize;
     int len = -1;
 
-    name = CacheFindNameByIp(ip);
-    if (name && *name)
-        return CopyName(buf, size, name);
+    len = CacheGetNameByIp(ip, buf, size);
+    if (len >= 0)
+        return len;
 
     p = revname;
     p = AppendNum(p, octet[3]);
@@ -657,7 +619,7 @@ static int IpToName(long ip, char *buf, int size)
 #   Returns....: EDX        IP address, CY on failure
 #
 ##########################################################################*/
-#pragma aux ImplNameToIp32 "*" rdosdev parm routine [es edi] value [edx]
+#pragma aux ImplNameToIp32 "*" rdosdev parm routine [es edi] value [edx] modify exact []
 long __far ImplNameToIp32(char *name)
 {
     long ip;
@@ -672,7 +634,7 @@ long __far ImplNameToIp32(char *name)
     return 0;
 }
 
-#pragma aux ImplNameToIp16 "*" rdosdev parm routine [es edi] value [edx]
+#pragma aux ImplNameToIp16 "*" rdosdev parm routine [es edi] value [edx] modify exact []
 long __far ImplNameToIp16(char *name)
 {
     long ip;
@@ -699,7 +661,7 @@ long __far ImplNameToIp16(char *name)
 #   Returns....: EAX        Length of name, CY on failure
 #
 ##########################################################################*/
-#pragma aux ImplIpToName32 "*" rdosdev parm routine [edx] [es edi] [ecx] value [eax]
+#pragma aux ImplIpToName32 "*" rdosdev parm routine [edx] [es edi] [ecx] value [eax] modify exact []
 int __far ImplIpToName32(long ip, char *buf, int size)
 {
     int len;
@@ -715,7 +677,7 @@ int __far ImplIpToName32(long ip, char *buf, int size)
     return 0;
 }
 
-#pragma aux ImplIpToName16 "*" rdosdev parm routine [edx] [es edi] [ecx] value [eax]
+#pragma aux ImplIpToName16 "*" rdosdev parm routine [edx] [es edi] [ecx] value [eax] modify exact []
 int __far ImplIpToName16(long ip, char *buf, int size)
 {
     int len;
@@ -741,7 +703,7 @@ int __far ImplIpToName16(long ip, char *buf, int size)
 #                EDX        Secondary DNS
 #
 ##########################################################################*/
-#pragma aux ImplGetDns "*" rdosdev value [edx eax]
+#pragma aux ImplGetDns "*" rdosdev value [edx eax] modify exact []
 long long __far ImplGetDns()
 {
     union TDnsPair dns;
@@ -761,7 +723,7 @@ long long __far ImplGetDns()
 #                ES:EDI     Option data
 #
 ##########################################################################*/
-#pragma aux DefineDns "*" rdosdev parm routine [ecx] [es edi]
+#pragma aux DefineDns "*" rdosdev parm routine [ecx] [es edi] modify exact []
 void __far DefineDns(int size, char *data)
 {
     long ip;
@@ -794,7 +756,7 @@ void __far DefineDns(int size, char *data)
 #   Purpose....: Init DNS, tasking part. Called from ip.asm
 #
 ##########################################################################*/
-#pragma aux InitTaskDns "*" rdosdev
+#pragma aux InitTaskDns "*" rdosdev modify exact []
 void __far InitTaskDns()
 {
     CurrId = 1;

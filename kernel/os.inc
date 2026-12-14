@@ -3183,32 +3183,33 @@ AddDhcpOption   MACRO
                         ENDM
 
 ; IN  ES:EDI    New IP cache entry callback
-;        ES     IP cache selector
+;               Callback gets ES:EBX = new IP cache entry
 HookIpCache     MACRO
     OsGate hook_ip_cache_nr
                         ENDM
 
 ; IN  AX          Size of IP cache data
-; OUT BX          Offset within IP cache data for
+; OUT BX          Offset within IP cache entry for data
 AllocateIpCacheMem      MACRO
     OsGate allocate_ip_cache_mem_nr
                         ENDM
 
 ; IN  EDX         IP address
-; OUT ES          IP cache entry
-; OUT EDI         Host name offset
+; OUT AX          IP cache selector
+; OUT EBX         IP cache entry offset
 LookupIpCache   MACRO
     OsGate lookup_ip_cache_nr
                         ENDM
 
-; IN  DS          IP cache entry
+; IN  EBX         IP cache entry offset
 ; OUT EAX         Timeout in system tics
 GetHostTimeout  MACRO
     OsGate get_host_timeout_nr
                         ENDM
 
-; IN  DS          IP cache entry
+; IN  EBX         IP cache entry offset
 ; IN  EAX         Round trip time in system tics
+; OUT ECX         New timeout in system tics
 UpdateRoundTripTime     MACRO
     OsGate update_round_trip_time_nr
                         ENDM

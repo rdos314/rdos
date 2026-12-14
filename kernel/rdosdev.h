@@ -695,10 +695,9 @@ void RdosSendBroadcastIp(char *data, int driver_sel);
 
 void RdosAddDhcpOption(char option_code, __rdos_dhcp_option_callback *callb_proc);
 
-int RdosGetIpCacheSel(long ip);
-char *RdosGetIpCacheHostName(long ip);
-long RdosGetHostTimeout(int cache_sel);
-void RdosUpdateRoundTripTime(int cache_sel, long time);
+long RdosGetIpCacheEntry(long ip);
+long RdosGetHostTimeout(long cache_entry);
+void RdosUpdateRoundTripTime(long cache_entry, long time);
 
 int RdosQueryUdp(long timeout_ms, short int dest_port, long ip, char *buf, int size, char **answer_buf);
 void RdosBroadcastDriverUdp(short int source, short int dest, int driver_sel, char *buf, int size);
@@ -1592,33 +1591,24 @@ int RdosGetSignedHidOutput(int Sel, int Usage);
     OsGate_add_dhcp_option \
     __parm [__al] [__es __edi]
 
-#pragma aux RdosGetIpCacheSel = \
-    "push es" \
+#pragma aux RdosGetIpCacheEntry = \
     OsGate_lookup_ip_cache \
-    "mov eax,es" \
-    "pop es" \
+    "jnc gice_ok" \
+    "xor ebx,ebx" \
+    "gice_ok: " \
     __parm [__edx] \
-    __value [__eax]
-
-#pragma aux RdosGetIpCacheHostName = \
-    OsGate_lookup_ip_cache \
-    __parm [__edx] \
-    __value [__es __edi]
+    __value [__ebx] \
+    __modify [__eax]
 
 #pragma aux RdosGetHostTimeout = \
-    "push ds" \
-    "mov ds,ebx" \
     OsGate_get_host_timeout \
-    "pop ds" \
     __parm [__ebx] \
     __value [__eax]
 
 #pragma aux RdosUpdateRoundTripTime = \
-    "push ds" \
-    "mov ds,ebx" \
     OsGate_update_round_trip_time \
-    "pop ds" \
-    __parm [__ebx] [__eax]
+    __parm [__ebx] [__eax] \
+    __modify [__ecx]
 
 #pragma aux RdosBroadcastDriverUdp = \
     OsGate_broadcast_driver_udp \

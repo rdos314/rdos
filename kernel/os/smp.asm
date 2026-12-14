@@ -154,18 +154,22 @@ CalcChecksum    Endp
 FindHost    Proc near
     push ds
     push es
-    push bx
+    push ebx
+    push esi
     push edi
 ;
     LookupIpCache
     jc find_host_done
 ;
+    mov es,ax
+    mov esi,ebx                 ; IP cache entry
     mov ax,SEG data
     mov ds,ax
     call EnterIpcSection
 ;
-    mov bx,ds:ipc_cache_offset
-    mov ax,es:[bx]
+    movzx ebx,ds:ipc_cache_offset
+    add ebx,esi
+    mov ax,es:[ebx]
     or ax,ax
     jnz find_host_buffered
 ;
@@ -180,7 +184,7 @@ FindHost    Proc near
     mov ds:shd_mailslot_list,0
     mov ds:shd_response_list,0
     mov ds:shd_ip,edx
-    mov ds:shd_host,fs
+    mov ds:shd_host,esi
     mov ds:shd_sign,HOST_SIGN
     InitSection ds:shd_section
     pop ds
@@ -190,7 +194,7 @@ FindHost    Proc near
     mov es:shd_link,ax
     mov ds:smp_host_list,es
     mov ax,es
-    mov fs:[bx],ax
+    mov fs:[ebx],ax
     pop fs
     LeaveSection ds:smp_host_section
 
@@ -200,7 +204,8 @@ find_host_buffered:
 
 find_host_done:
     pop edi
-    pop bx
+    pop esi
+    pop ebx
     pop es
     pop ds
     ret
@@ -361,20 +366,20 @@ Receive Endp
 ;
 ;           DESCRIPTION:    add host from IP cache
 ;
-;           PARAMETERS:     ES          IP cache selector
+;           PARAMETERS:     ES:EBX      IP cache entry
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 add_host    PROC far
     push ds
-    push bx
+    push eax
 ;
-    mov bx,SEG data
-    mov ds,bx
-    mov bx,ds:ipc_cache_offset
-    mov word ptr es:[bx],0
+    mov ax,SEG data
+    mov ds,ax
+    movzx eax,ds:ipc_cache_offset
+    mov word ptr es:[ebx+eax],0
 ;
-    pop bx
+    pop eax
     pop ds
     retf32
 add_host    ENDP

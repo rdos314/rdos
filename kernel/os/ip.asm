@@ -41,7 +41,7 @@ INCLUDE ip.inc
 INCLUDE udp.inc
 
     extrn init_task_dhcp:near
-    extrn init_task_cache:near
+    extrn InitTaskCache:far
     extrn InitTaskDns:far
     extrn init_task_icmp:near
     extrn init_task_udp:near
@@ -50,7 +50,7 @@ INCLUDE udp.inc
     extrn init_task_syslog:near
     extrn dhcp_link_up:near
 
-    extrn init_cache:near
+    extrn InitCache:far
     extrn IsDhcpDone:near
     extrn IsDhcpEnabled:near
     extrn CalcUdpCheckSum:near
@@ -2571,7 +2571,7 @@ iMaskDone:
     mov edi,OFFSET define_gateway
     AddDhcpOption
 ;
-    call init_task_cache
+    call InitTaskCache
     call InitTaskDns
     call init_task_icmp
     call init_task_udp
@@ -2739,7 +2739,7 @@ InitIp_    PROC near
     mov edi,OFFSET link_up_arp
     HookNetLinkUp
 ;   
-    call init_cache
+    call InitCache
 ;
     popad
     pop gs
