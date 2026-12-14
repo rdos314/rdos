@@ -205,8 +205,13 @@ AllocateQuery   Proc near
     push esi
     RequestSpinlock ds:udp_spinlock
     movzx ebx,ds:query_free
+    or ebx,ebx
+    jz allocate_query_empty
+;
     mov si,ds:[ebx].udp_query_next
     mov ds:query_free,si
+
+allocate_query_empty:
     ReleaseSpinlock ds:udp_spinlock
     pop esi
     ret
@@ -421,7 +426,7 @@ query_udp       Proc far
     mov ds,ebx
     call AllocateQuery
     or ebx,ebx
-    jz udp_query_pop_fail
+    jz udp_query_no_entry
 ;
     push ds
     push eax
@@ -519,6 +524,12 @@ udp_query_pop_fail:
 
 udp_query_failed:
     call FreeQuery
+    jmp udp_query_fail_pop
+
+udp_query_no_entry:
+    pop edx
+
+udp_query_fail_pop:
     pop edi
     pop ecx
     pop es

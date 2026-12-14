@@ -2596,6 +2596,8 @@ process_data_new_tail_ok:
 process_data_delay_ack_ok:
     movzx ecx,ds:tcp_reorder_count
     sub cx,1
+    jc process_data_empty
+;
     mov ds:tcp_reorder_count,cx
     jz process_data_empty
 ;
@@ -2606,6 +2608,7 @@ process_data_reorder_remove_loop:
     mov ds:[ebx],eax
     mov eax,ds:[ebx+12]
     mov ds:[ebx+4],eax
+    add ebx,8
     loop process_data_reorder_remove_loop
 
 process_data_empty:
@@ -2803,11 +2806,15 @@ receive_syn_sent_reset:
     xor ecx,ecx
     push es:[edi].tcp_ack
     call CreateSegment
-    jc receive_syn_sent_done
+    jc receive_syn_sent_pop_done
 ;
     mov es:[edi].tcp_flags, RST
     pop es:[edi].tcp_seq
     call SendSegment
+    jmp receive_syn_sent_done
+
+receive_syn_sent_pop_done:
+    pop eax                     ; discard saved tcp_ack
 
 receive_syn_sent_done:
     ret
@@ -2854,11 +2861,15 @@ receive_syn_rcvd_reset:
     xor ecx,ecx
     push es:[edi].tcp_ack
     call CreateSegment
-    jc receive_syn_rcvd_done
+    jc receive_syn_rcvd_pop_done
 ;
     mov es:[edi].tcp_flags, RST
     pop es:[edi].tcp_seq
     call SendSegment
+    jmp receive_syn_rcvd_done
+
+receive_syn_rcvd_pop_done:
+    pop eax                     ; discard saved tcp_ack, keep CY
     jmp receive_syn_rcvd_done
 
 receive_syn_rcvd_ack_ok:
