@@ -432,7 +432,14 @@ ihResetDone:
     mov dx,ds:IoBase
     add dx,RxConfig
     mov eax,ebx
-    or eax,AcceptBroadcast OR AcceptMyPhys
+    or eax,AcceptBroadcast OR AcceptMyPhys OR AcceptMulticast
+    out dx,eax
+;
+    mov dx,ds:IoBase
+    add dx,MAR0
+    mov eax,-1                  ; accept all multicast
+    out dx,eax
+    add dx,4
     out dx,eax
 ;
     mov dx,ds:IoBase

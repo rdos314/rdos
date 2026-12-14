@@ -776,7 +776,7 @@ Config  Proc near
     mov es:[di].cnf_18,0F2h
     mov es:[di].cnf_19,80h
     mov es:[di].cnf_20,3Fh
-    mov es:[di].cnf_21,5
+    mov es:[di].cnf_21,0Dh             ; bit 3 = multicast all
 ;
     cmp ds:RevID,MAC_82558_D101_A4
     jc config_do

@@ -545,6 +545,17 @@ create_header_alloc:
     cmp dl,127
     je create_header_local
 ;
+    mov al,dl
+    and al,0F0h
+    cmp al,0E0h                 ; multicast, use gateway driver
+    jne create_header_unicast
+;
+    mov eax,fs:gateway
+    or eax,eax
+    jnz create_header_gw
+    jmp create_header_fail_pop
+
+create_header_unicast:
     push edx
     and edx,fs:ip_mask
     mov eax,fs:my_ip
@@ -556,7 +567,8 @@ create_header_alloc:
     mov eax,fs:gateway
     or eax,eax
     jz create_header_ppp
-;
+
+create_header_gw:
     push ds
     push esi
     push eax
@@ -731,6 +743,12 @@ send_ip_data    Proc far
     cmp al,127
     je send_self
 ;
+    push eax
+    and al,0F0h
+    cmp al,0E0h
+    pop eax
+    je send_multicast
+;
     and eax,fs:ip_mask
     mov esi,fs:my_ip
     and esi,fs:ip_mask
@@ -773,6 +791,32 @@ send_local_net:
     mov esi,esp
     SendNet
     pop eax
+    jmp send_done
+
+send_multicast:
+    call get_gateway_driver
+    jc send_done
+;
+    mov eax,ds:[edi].ip_dest
+    sub esp,8                   ; MAC = 01:00:5E + low 23 bits of IP
+    mov byte ptr ss:[esp],1
+    mov byte ptr ss:[esp+1],0
+    mov byte ptr ss:[esp+2],5Eh
+    shr eax,8
+    and al,7Fh
+    mov ss:[esp+3],al
+    mov ss:[esp+4],ah
+    shr eax,16
+    mov ss:[esp+5],al
+;
+    mov ax,fs:ip_handle
+    mov fs,bx
+    mov bx,ax
+    mov eax,ss
+    mov ds,eax
+    mov esi,esp
+    SendNetDriver
+    add esp,8
 
 send_done:
     pop edi
@@ -1411,7 +1455,10 @@ receive_dhcp_done:
     cmp al,127
     je receive_this_node
 ;
-    cmp al,239
+    push eax
+    and al,0F0h
+    cmp al,0E0h                 ; multicast 224.0.0.0 - 239.255.255.255
+    pop eax
     je receive_this_node
 ;
     push edx

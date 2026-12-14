@@ -1,0 +1,220 @@
+ ▐▛███▛█   Claude Code v2.1.346
+▝▜██████▀  Opus 5.5 · Claude Team
+ ▝▝   ▝▝   C:\rdos\kernel
+
+
+> describe the code                                                             
+
+  Ran 4 shell commands (ctrl+o to expand)
+
+● RDOS is a protected-mode operating system for x86 CPUs from the 386 up. It
+  supports multiple cores, processes and threads, and most of it is written in
+  assembly. The git history goes back to 2000 and has about 15,800 commits. Leif
+  Ekblad is the main author, and it's MIT-style open source ("WITHOUT
+  WARRANTY").
+
+  Design
+
+  - Segment protection plus paging: it uses x86 segmentation as well as paging
+    for stability and isolation. It runs on as little as 2 MB of RAM, and there
+    is a 64-bit (long mode) extension in kernel/os/longmode.
+  - Single image file: the whole system is configured into one boot image. That
+    makes it easy to port to embedded boards with no keyboard or screen. Board
+    support packages are in board/, each with its own rdos.cfg.
+  - Gates patched at runtime: callers are compiled with deliberately invalid far
+    calls. The first time one runs, the general protection fault handler
+    patches it into a real call:
+    - Driver-to-driver calls are registered with RegisterOsGate and listed in
+      kernel/os.inc / rdosdev.h.
+    - Application calls are registered with RegisterUserGate, plus 16- and
+      32-bit variants. They become call gates and are listed in kernel/user.inc
+      / rdos.h.
+  - Drivers as modules: drivers are separate .rdv modules, built with Open
+    Watcom (ide2make/wmake) and JWasm. build.bat builds them one subsystem at a
+    time.
+
+  Layout
+
+  ┌──────────────────────┬──────────────────────────────────────────────────┐
+  │      Directory       │                     Contents                     │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │                      │ Core kernel, about 400 files of assembly:        │
+  │ kernel/os            │ scheduler, memory, devices, IPC, PE/ELF loaders, │
+  │                      │  FAT, and the TCP/IP stack (IP, ARP, DHCP, DNS,  │
+  │                      │ NTP, syslog, ipcache…)                           │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ kernel/pcdev,        │ Hardware drivers: IDE, AHCI, SD, floppy, PS/2,   │
+  │ netdev, audiodev,    │ RTC, CAN, RTL8139/8169, Intel 8255x/i2xx, AC97,  │
+  │ usbdev, touchdev,    │ HDA, UHCI/OHCI/EHCI/XHCI, USB HID/disk/serial,   │
+  │ printdev             │ touch panels                                     │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ kernel/acpi, efi,    │ Firmware layers: ACPI (uACPI, kept in a separate │
+  │ bios                 │  repo), an EFI loader for ia32/x64, and a        │
+  │                      │ VBE/BIOS interface                               │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ kernel/dosemu        │ V86 emulator, DOS emulator and DPMI server for   │
+  │                      │ running legacy DOS software                      │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ kernel/fs, freetype, │ File system server, TrueType rendering, TLS, and │
+  │  ssl, debug          │  the kernel/crash debugger                       │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │                      │ C++ class library for applications: GUI widgets, │
+  │ classlib             │  charts, image codecs (PNG/JPEG/GIF/BMP),        │
+  │                      │ zlib/zip, XML, HTTP/FTP/telnet servers, libtom   │
+  │                      │ crypto, MP3 (mad), sensor and sample storage     │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │                      │ User programs: httpd, ftpd, telnetd, terminal    │
+  │ apps                 │ and COM tools, MP3 player, image and font        │
+  │                      │ viewers, touch calibration, emulator front-ends  │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ test                 │ Test programs for the C library, file system,    │
+  │                      │ GUI, SMP, server and performance                 │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │                      │ Per-board configurations (AMD, Atom, Core, EFI   │
+  │ board                │ variants, industrial PCs…) and the bundled TTF   │
+  │                      │ fonts                                            │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ pic, home104, solar, │ Related embedded projects: PIC microcontroller   │
+  │  paragon             │ firmware, a home automation/heating system,      │
+  │                      │ solar data conversion, and disk images           │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ quiz5, aspie-quiz    │ Unrelated C++ data-conversion and analysis       │
+  │                      │ programs for an online quiz project              │
+  └──────────────────────┴──────────────────────────────────────────────────┘
+
+  Current work
+
+  The last few commits (8 Dec 2026) are a series of "16-bit fixes" in kernel/os
+  (ipcache.asm, ntp.asm, syslog.asm). They switch leftover 16-bit register use
+  (cx, ax, push dx) to the 32-bit forms (ecx, eax, edx). These routines already
+  address memory through 32-bit ES:EDI, so the counts and values now use full
+  registers too.
+
+✻ Cooked for 29s · done 11:23
+
+> /export descr.txt                                                             
+  ⎿  Conversation exported to C:\rdos\descr.txt
+
+※ recap: You asked for a description of the RDOS repository, an assembly-based protected-mode x86 OS, and I've given an overview of its design, layout and recent 16-bit-to-32-bit register fixes. Next, tell me which part you'd like to dig into. (turn off recaps in /config)
+
+> How do I add mDNS to the code base?                                           
+
+  Searched for 1 pattern, ran 3 shell commands (ctrl+o to expand)
+
+● Let me look at the receive filter in IP, the Ethernet send path (ARP for
+  destination MAC), and how DNS resolution handles names, since those are the
+  places mDNS has to plug into.
+
+  Listed 1 directory, ran 4 shell commands (ctrl+o to expand)
+
+● There's no mDNS support in the code today, and the network stack isn't fully
+  ready for it either. mDNS (RFC 6762) is DNS over UDP port 5353, sent to the
+  multicast group 224.0.0.251. Before an mDNS module can work, three lower
+  layers need multicast fixes. Then a new mdns.asm can follow the same pattern
+  as ntp.asm, dns.asm and syslog.asm.
+
+  1. Fix the plumbing it depends on
+
+  a. IP receive filter (os/ip.asm, around line 1418). The filter accepts
+  239.x.x.x but drops 224.x.x.x, so incoming mDNS packets never reach UDP. Next
+  to the existing cmp al,239 check, add a test for the whole multicast range, so
+  224.0.0.251 gets through:
+  asm
+      mov dl,al
+      and dl,0F0h
+      cmp dl,0E0h          ; 224.0.0.0/4 multicast
+      je receive_this_node
+  (Use a scratch register that isn't live there; edx is pushed and popped right
+  after this code.)
+
+  b. IP send path (send_ip_data, os/ip.asm:706). A destination of 224.0.0.251
+  fails the local-subnet test, so the packet goes to the gateway, which is
+  wrong. Add a multicast branch before the subnet test. It should skip ARP and
+  send straight to the multicast MAC 01:00:5E:00:00:FB (01:00:5E followed by the
+  low 23 bits of the IP). SendNet always runs ARP (FindAddress), so use
+  SendNetDriver (os/net.asm:2046) instead. It takes an explicit hardware address
+  in DS:ESI. Also set the IP TTL to 255, which RFC 6762 requires.
+
+  c. NIC multicast filters (netdev/). Each driver has to accept multicast
+  frames:
+
+  ┌──────────────────┬──────────────────────────────────────────────────────┐
+  │      Driver      │                        State                         │
+  ├──────────────────┼──────────────────────────────────────────────────────┤
+  │ rtl8169.asm      │ OK: it sets MAR0–7 to all ones (line 2533)           │
+  ├──────────────────┼──────────────────────────────────────────────────────┤
+  │ i2xx.asm         │ OK: it sets RCTL_MPE (line 382)                      │
+  ├──────────────────┼──────────────────────────────────────────────────────┤
+  │ rtl8139.asm      │ AcceptMulticast and MAR0 are defined but never used: │
+  │                  │  set the RCR bit and write -1 to MAR0/MAR4           │
+  ├──────────────────┼──────────────────────────────────────────────────────┤
+  │ 8255x.asm,       │ Need checking: 8255x has a CB_MULTI command for      │
+  │ 88e80xx.asm      │ loading a multicast list                             │
+  └──────────────────┴──────────────────────────────────────────────────────┘
+
+  Accepting all multicast is the simplest approach and matches what rtl8169
+  already does. A proper join/leave (IGMP) API can come later; for link-local
+  224.0.0.x groups, IGMP isn't needed.
+
+  2. Add os/mdns.asm
+
+  Build it as a copy of the ntp.asm skeleton: same includes, the data/code
+  segments, and a public init_task_mdns. It has two jobs:
+
+  Responder: answer queries for <hostname>.local.
+  - In init_task_mdns, register a listener on port 5353 with ListenUdpPort
+    (os.inc:3247). It takes SI = port and ES:EDI = callback. The callback
+    receives the source IP in EDX and the request in CX / ES:EDI.
+  - In the callback, parse the question section. You can reuse the name parsing
+    in dns.asm (DecodeNameRequest, line 91), but it may need to be made public.
+    If the name matches get_host_name (ip.asm:1639) plus .local, build an
+    answer: an A record holding my_ip, with the cache-flush bit set and a TTL
+    of 120.
+  - Send the reply to 224.0.0.251:5353 using the multicast send path from 1b,
+    not unicast back to the sender. The only exception is a query whose source
+    port isn't 5353 (a "legacy" query, RFC 6762 §6.7), which gets a unicast
+    reply.
+  - Optional but recommended: announce on startup and when the IP changes
+    (ip.asm:1750 is where my_ip gets updated), and probe for name conflicts
+    before claiming the name.
+
+  Resolver: resolve names that end in .local.
+  - In name_to_ip (dns.asm:246), after the FindHostByName cache check, add: if
+    the name ends with .local, call mdns_query instead of sending to dns1/dns2.
+  - QueryUdp can't be used directly: it matches the reply against the server IP
+    it sent to, and mDNS replies come from the responder's own address. Either
+    open a socket with ConnectUdpSocket/ReadUdpSocket and wait about 1 s for a
+    response, or extend udp.asm's query matching (FindListen/Receive, around
+    line 2036) to accept a reply to a multicast query from any source.
+  - Store the result in the existing ipcache so the next lookup is a cache hit.
+
+  3. Wire it into the build
+
+  - os/ip.asm: add extrn init_task_mdns:near next to the others (around
+    line 50), and call init_task_mdns after call init_task_syslog (line 2531).
+  - os/ip.tgt: add mdns.asm next to ntp.asm and syslog.asm. Edit it in the Open
+    Watcom IDE, or copy the ntp.asm block by hand. build.bat regenerates ip.mk1
+    with ide2make.
+  - If you want apps to be able to call it (for example to register a service
+    name), add a user gate number at the end of user.def (below usergate_entries
+    = 900), a macro in user.inc, a prototype in rdos.h, and a
+    RegisterBimodalUserGate call in init_task_mdns, as ntp.asm does for
+    sync_time.
+  - Optional: a rdos.cfg / env setting to turn mDNS on or off per board.
+
+  4. Suggested order
+
+  1. NIC filter, plus the IP receive fix for 224.x, then check with Wireshark
+     that 5353 traffic reaches the listener.
+  2. Multicast send path in send_ip_data.
+  3. Responder (A record only). Check it with ping rdos-host.local from Linux or
+     macOS.
+  4. Resolver hook in name_to_ip.
+  5. Announce, probe and conflict handling; service discovery (PTR/SRV/TXT)
+     later if you need it.
+
+  I haven't written any of this yet. I can start with step 1 (the 224.x receive
+  filter and the rtl8139 multicast bits), since those changes are small and
+  safe.
+
+✻ Cogitated for 53s · done 11:28

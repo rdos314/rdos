@@ -1,0 +1,93 @@
+ ▐▛███▛█   Claude Code v2.1.346
+▝▜██████▀  Opus 5.5 · Claude Team
+ ▝▝   ▝▝   C:\rdos
+
+
+> describe the code                                                             
+
+  Ran 4 shell commands (ctrl+o to expand)
+
+● RDOS is a protected-mode operating system for x86 CPUs from the 386 up. It
+  supports multiple cores, processes and threads, and most of it is written in
+  assembly. The git history goes back to 2000 and has about 15,800 commits. Leif
+  Ekblad is the main author, and it's MIT-style open source ("WITHOUT
+  WARRANTY").
+
+  Design
+
+  - Segment protection plus paging: it uses x86 segmentation as well as paging
+    for stability and isolation. It runs on as little as 2 MB of RAM, and there
+    is a 64-bit (long mode) extension in kernel/os/longmode.
+  - Single image file: the whole system is configured into one boot image. That
+    makes it easy to port to embedded boards with no keyboard or screen. Board
+    support packages are in board/, each with its own rdos.cfg.
+  - Gates patched at runtime: callers are compiled with deliberately invalid far
+    calls. The first time one runs, the general protection fault handler
+    patches it into a real call:
+    - Driver-to-driver calls are registered with RegisterOsGate and listed in
+      kernel/os.inc / rdosdev.h.
+    - Application calls are registered with RegisterUserGate, plus 16- and
+      32-bit variants. They become call gates and are listed in kernel/user.inc
+      / rdos.h.
+  - Drivers as modules: drivers are separate .rdv modules, built with Open
+    Watcom (ide2make/wmake) and JWasm. build.bat builds them one subsystem at a
+    time.
+
+  Layout
+
+  ┌──────────────────────┬──────────────────────────────────────────────────┐
+  │      Directory       │                     Contents                     │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │                      │ Core kernel, about 400 files of assembly:        │
+  │ kernel/os            │ scheduler, memory, devices, IPC, PE/ELF loaders, │
+  │                      │  FAT, and the TCP/IP stack (IP, ARP, DHCP, DNS,  │
+  │                      │ NTP, syslog, ipcache…)                           │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ kernel/pcdev,        │ Hardware drivers: IDE, AHCI, SD, floppy, PS/2,   │
+  │ netdev, audiodev,    │ RTC, CAN, RTL8139/8169, Intel 8255x/i2xx, AC97,  │
+  │ usbdev, touchdev,    │ HDA, UHCI/OHCI/EHCI/XHCI, USB HID/disk/serial,   │
+  │ printdev             │ touch panels                                     │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ kernel/acpi, efi,    │ Firmware layers: ACPI (uACPI, kept in a separate │
+  │ bios                 │  repo), an EFI loader for ia32/x64, and a        │
+  │                      │ VBE/BIOS interface                               │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ kernel/dosemu        │ V86 emulator, DOS emulator and DPMI server for   │
+  │                      │ running legacy DOS software                      │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ kernel/fs, freetype, │ File system server, TrueType rendering, TLS, and │
+  │  ssl, debug          │  the kernel/crash debugger                       │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │                      │ C++ class library for applications: GUI widgets, │
+  │ classlib             │  charts, image codecs (PNG/JPEG/GIF/BMP),        │
+  │                      │ zlib/zip, XML, HTTP/FTP/telnet servers, libtom   │
+  │                      │ crypto, MP3 (mad), sensor and sample storage     │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │                      │ User programs: httpd, ftpd, telnetd, terminal    │
+  │ apps                 │ and COM tools, MP3 player, image and font        │
+  │                      │ viewers, touch calibration, emulator front-ends  │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ test                 │ Test programs for the C library, file system,    │
+  │                      │ GUI, SMP, server and performance                 │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │                      │ Per-board configurations (AMD, Atom, Core, EFI   │
+  │ board                │ variants, industrial PCs…) and the bundled TTF   │
+  │                      │ fonts                                            │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ pic, home104, solar, │ Related embedded projects: PIC microcontroller   │
+  │  paragon             │ firmware, a home automation/heating system,      │
+  │                      │ solar data conversion, and disk images           │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ quiz5, aspie-quiz    │ Unrelated C++ data-conversion and analysis       │
+  │                      │ programs for an online quiz project              │
+  └──────────────────────┴──────────────────────────────────────────────────┘
+
+  Current work
+
+  The last few commits (8 Dec 2026) are a series of "16-bit fixes" in kernel/os
+  (ipcache.asm, ntp.asm, syslog.asm). They switch leftover 16-bit register use
+  (cx, ax, push dx) to the 32-bit forms (ecx, eax, edx). These routines already
+  address memory through 32-bit ES:EDI, so the counts and values now use full
+  registers too.
+
+✻ Cooked for 29s · done 11:23
