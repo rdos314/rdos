@@ -79,11 +79,11 @@ dhcp_no_netmask     DB ?
 
 data    ENDS
 
-code    SEGMENT byte public 'CODE'
+_TEXT    SEGMENT byte public 'CODE'
 
 .386p
     
-    assume cs:code
+    assume cs:_TEXT
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2589,7 +2589,7 @@ init_tasking    Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
 ;
-;           NAME:           init
+;           NAME:           InitIp
 ;
 ;           DESCRIPTION:    Init net driver
 ;
@@ -2598,7 +2598,15 @@ init_tasking    Endp
 reroute_ip_src_name    DB 'REROUTE.SRC',0
 reroute_ip_dst_name    DB 'REROUTE.DST',0
 
-init    PROC far
+    public InitIp_
+
+InitIp_    PROC near
+    push ds
+    push es
+    push fs
+    push gs
+    pushad
+;
     mov ebx,SEG data
     mov es,ebx
     mov ds,ebx
@@ -2731,11 +2739,16 @@ init    PROC far
     mov edi,OFFSET link_up_arp
     HookNetLinkUp
 ;   
-    call init_cache 
-    clc
+    call init_cache
+;
+    popad
+    pop gs
+    pop fs
+    pop es
+    pop ds
     ret
-init    ENDP
+InitIp_    ENDP
 
-code    ENDS
+_TEXT    ENDS
 
-    END init
+    END

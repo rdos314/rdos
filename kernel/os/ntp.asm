@@ -47,11 +47,11 @@ ntp_req     ntp_header <>
 
 data    ENDS
 
-code    SEGMENT byte public 'CODE'
+_TEXT    SEGMENT byte public 'CODE'
 
 .386p
     
-    assume cs:code
+    assume cs:_TEXT
 
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -281,6 +281,6 @@ init_task_ntp    PROC near
     ret
 init_task_ntp    ENDP
 
-code    ENDS
+_TEXT    ENDS
 
     END

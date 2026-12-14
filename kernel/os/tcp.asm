@@ -88,7 +88,7 @@ PortMap             DB 2000h DUP(?)
 data    ENDS
 
 
-code    SEGMENT byte public 'CODE'
+_TEXT    SEGMENT byte public 'CODE'
 
 IFDEF __WASM__
     .686p
@@ -97,7 +97,7 @@ ELSE
     .386p
 ENDIF
     
-    assume cs:code
+    assume cs:_TEXT
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
@@ -4933,10 +4933,10 @@ is_connection_idle Endp
 add_wait_for_tcp_connection_name    DB 'Add Wait For TCP Connection',0
 
 add_wait_tab:
-aw0 DD OFFSET start_wait_for_connection,    SEG code
-aw1 DD OFFSET stop_wait_for_connection,     SEG code
-aw2 DD OFFSET clear_connection,             SEG code
-aw3 DD OFFSET is_connection_idle,           SEG code
+aw0 DD OFFSET start_wait_for_connection,    SEG _TEXT
+aw1 DD OFFSET stop_wait_for_connection,     SEG _TEXT
+aw2 DD OFFSET clear_connection,             SEG _TEXT
+aw3 DD OFFSET is_connection_idle,           SEG _TEXT
 
 add_wait_for_tcp_connection     PROC far
     push ds
@@ -5118,10 +5118,10 @@ is_listen_idle Endp
 add_wait_for_tcp_listen_name    DB 'Add Wait For TCP Listen',0
 
 add_wait_listen_tab:
-al0 DD OFFSET start_wait_for_listen,        SEG code
-al1 DD OFFSET stop_wait_for_listen,         SEG code
-al2 DD OFFSET clear_listen,                 SEG code
-al3 DD OFFSET is_listen_idle,               SEG code
+al0 DD OFFSET start_wait_for_listen,        SEG _TEXT
+al1 DD OFFSET stop_wait_for_listen,         SEG _TEXT
+al2 DD OFFSET clear_listen,                 SEG _TEXT
+al3 DD OFFSET is_listen_idle,               SEG _TEXT
 
 add_wait_for_tcp_listen PROC far
     push ds
@@ -7237,6 +7237,6 @@ init_task_tcp    PROC near
     ret
 init_task_tcp    ENDP
 
-code    ENDS
+_TEXT    ENDS
 
     END

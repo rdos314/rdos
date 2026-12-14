@@ -82,11 +82,11 @@ log_buf_arr         DW LOG_BUF_COUNT DUP(?)
 
 data    ENDS
 
-code    SEGMENT byte public 'CODE'
+_TEXT    SEGMENT byte public 'CODE'
 
 .386p
     
-    assume cs:code
+    assume cs:_TEXT
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
@@ -894,10 +894,10 @@ clear_syslog Endp
 add_wait_for_syslog_name      DB 'Add Wait For Syslog',0
 
 add_wait_tab:
-aw0 DD OFFSET start_wait_for_syslog,        SEG code
-aw1 DD OFFSET stop_wait_for_syslog,         SEG code
-aw2 DD OFFSET clear_syslog,                 SEG code
-aw3 DD OFFSET is_syslog_idle,               SEG code
+aw0 DD OFFSET start_wait_for_syslog,        SEG _TEXT
+aw1 DD OFFSET stop_wait_for_syslog,         SEG _TEXT
+aw2 DD OFFSET clear_syslog,                 SEG _TEXT
+aw3 DD OFFSET is_syslog_idle,               SEG _TEXT
 
 add_wait_for_syslog   PROC far
     push ds
@@ -1118,6 +1118,6 @@ init_task_syslog    PROC near
     ret
 init_task_syslog    ENDP
 
-code    ENDS
+_TEXT    ENDS
 
     END

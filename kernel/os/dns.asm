@@ -62,7 +62,7 @@ dns_spinlock    spinlock_typ <>
 
 data    ENDS
 
-code    SEGMENT byte public 'CODE'
+_TEXT    SEGMENT byte public 'CODE'
 
 IFDEF __WASM__
     .686p
@@ -71,7 +71,7 @@ ELSE
     .386p
 ENDIF
     
-    assume cs:code
+    assume cs:_TEXT
 
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1026,6 +1026,6 @@ init_task_dns    PROC near
     ret
 init_task_dns    ENDP
 
-code    ENDS
+_TEXT    ENDS
 
     END

@@ -113,11 +113,11 @@ data    ENDS
     extrn RebindGateway:near
     extrn CreateUnboundIp:near
 
-code    SEGMENT byte public 'CODE'
+_TEXT    SEGMENT byte public 'CODE'
 
 .386p
     
-    assume cs:code
+    assume cs:_TEXT
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -3790,6 +3790,6 @@ init_dhcp_enabled_ok:
     ret
 init_task_dhcp       ENDP
 
-code    ENDS
+_TEXT    ENDS
 
     END

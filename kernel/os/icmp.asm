@@ -76,11 +76,11 @@ ping_status             DB ?
 
 data    ENDS
 
-code    SEGMENT byte public 'CODE'
+_TEXT    SEGMENT byte public 'CODE'
 
 .386p
     
-    assume cs:code
+    assume cs:_TEXT
 
     extrn CalcCheckSum:near
     extrn RebindIP:near
@@ -440,6 +440,6 @@ init_task_icmp       PROC near
     ret
 init_task_icmp       ENDP
 
-code    ENDS
+_TEXT    ENDS
 
     END

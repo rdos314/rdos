@@ -49,11 +49,11 @@ ip_cache_hook_arr   DD 2*16 DUP(?)
 
 data    ENDS
 
-code    SEGMENT byte public 'CODE'
+_TEXT    SEGMENT byte public 'CODE'
 
 .386p
     
-    assume cs:code
+    assume cs:_TEXT
 
 char_tab:
 ct00 DB 0,          0,          0,          0,          0,          0,          0,          0
@@ -777,6 +777,6 @@ init_cache      PROC near
     ret
 init_cache      ENDP
 
-code    ENDS
+_TEXT    ENDS
 
     END
