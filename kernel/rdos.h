@@ -874,6 +874,11 @@ long RDOSAPI RdosGetDhcpEntry(int Index, unsigned long *MsbTime, unsigned long *
 int RDOSAPI RdosNameToIp(const char *HostName);
 int RDOSAPI RdosIpToName(int Ip, char *HostName, int MaxSize);
 
+int RDOSAPI RdosPublishMdnsService(const char *Name, int Port);
+int RDOSAPI RdosSetMdnsServiceTxt(int Handle, const char *Txt);
+int RDOSAPI RdosGetMdnsServiceName(int Handle, char *Buf, int Size);
+void RDOSAPI RdosCloseMdnsService(int Handle);
+
 void RDOSAPI RdosSendUdp(long RemoteIp, int LocalPort, int RemotePort, const char *Buf, int Size);
 void RDOSAPI RdosBroadcastUdp(int LocalPort, int RemotePort, const char *Buf, int Size);
 int RDOSAPI RdosBroadcastQueryUdp(const char *ReqBuf, int ReqSize, char *ReplyBuf, int *ReplySize, int DestPort, long Timeout);

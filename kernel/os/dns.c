@@ -94,7 +94,7 @@ extern int UdpQuery(long timeout_ms, short dest_port, long ip, void *req, int si
 static long Dns1;
 static long Dns2;
 static unsigned short CurrId;
-static struct TSpinlock IdLock;
+static struct TKernelSection IdSection;
 
 /*##########################################################################
 #
@@ -130,12 +130,11 @@ static void FreeBuf(void *p)
 ##########################################################################*/
 static unsigned short NextId()
 {
-    short int flags;
     unsigned short id;
 
-    flags = RdosRequestSpinlock(&IdLock);
+    RdosEnterKernelSection(&IdSection);
     id = CurrId++;
-    RdosReleaseSpinlock(&IdLock, flags);
+    RdosLeaveKernelSection(&IdSection);
 
     return id;
 }
@@ -597,7 +596,7 @@ void __far DefineDns(int size, char *data)
 void __far InitTaskDns()
 {
     CurrId = 1;
-    RdosInitSpinlock(&IdLock);
+    RdosInitKernelSection(&IdSection);
 
     Dns1 = GetIPNumber("DNS1");
     Dns2 = GetIPNumber("DNS2");

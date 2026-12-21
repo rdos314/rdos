@@ -1051,6 +1051,11 @@
 
 #define usergate_set_can_serial_number 0x00000372
 
+#define usergate_publish_mdns_service 0x00000373
+#define usergate_set_mdns_service_txt 0x00000374
+#define usergate_get_mdns_service_name 0x00000375
+#define usergate_close_mdns_service 0x00000376
+
 
 
 #ifdef __FLAT__
@@ -2107,6 +2112,11 @@
 
 #define CallGate_set_can_serial_number 0x55 0x67 0x9a 114 3 0 0 3 0 0x5d
 
+#define CallGate_publish_mdns_service 0x55 0x67 0x9a 115 3 0 0 3 0 0x5d
+#define CallGate_set_mdns_service_txt 0x55 0x67 0x9a 116 3 0 0 3 0 0x5d
+#define CallGate_get_mdns_service_name 0x55 0x67 0x9a 117 3 0 0 3 0 0x5d
+#define CallGate_close_mdns_service 0x55 0x67 0x9a 118 3 0 0 3 0 0x5d
+
 #else
 
 #define CallGate_allocate_dos_mem 0x3e 0x67 0x9a 0 0 0 0 3 0
@@ -3160,5 +3170,10 @@
 #define CallGate_eval_pci_int_arr 0x3e 0x67 0x9a 113 3 0 0 3 0
 
 #define CallGate_set_can_serial_number 0x3e 0x67 0x9a 114 3 0 0 3 0
+
+#define CallGate_publish_mdns_service 0x3e 0x67 0x9a 115 3 0 0 3 0
+#define CallGate_set_mdns_service_txt 0x3e 0x67 0x9a 116 3 0 0 3 0
+#define CallGate_get_mdns_service_name 0x3e 0x67 0x9a 117 3 0 0 3 0
+#define CallGate_close_mdns_service 0x3e 0x67 0x9a 118 3 0 0 3 0
 
 #endif

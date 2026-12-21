@@ -1266,6 +1266,28 @@
     __parm [__edx] [__es __edi] [__ecx] \
     __value [__eax]
 
+#pragma aux RdosPublishMdnsService = \
+    CallGate_publish_mdns_service  \
+    ValidateHandle \
+    __parm [__es __edi] [__ecx] \
+    __value [__ebx]
+
+#pragma aux RdosSetMdnsServiceTxt = \
+    CallGate_set_mdns_service_txt  \
+    CarryToBool \
+    __parm [__ebx] [__es __edi] \
+    __value [__eax]
+
+#pragma aux RdosGetMdnsServiceName = \
+    CallGate_get_mdns_service_name  \
+    ValidateEax \
+    __parm [__ebx] [__es __edi] [__ecx] \
+    __value [__eax]
+
+#pragma aux RdosCloseMdnsService = \
+    CallGate_close_mdns_service  \
+    __parm [__ebx]
+
 #pragma aux RdosCreateTcpListen = \
     CallGate_create_tcp_listen  \
     ValidateHandle \

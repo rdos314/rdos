@@ -2168,6 +2168,41 @@ IPToName                MACRO
         UserGate ip_to_name_nr
                         ENDM
 
+; Publish DNS-SD service with mDNS. Requires the HOST environment variable.
+; The service is removed when the handle is closed or the process exits.
+; IN  ES:(E)DI          Service instance name: "label._service._tcp" or
+;                       "label._service._udp". The label is 1-63 bytes UTF-8
+;                       without dots, and is renamed "label (2)" etc on conflict
+; IN  CX                Port
+; OUT BX                Handle, CY on failure
+PublishMdnsService      MACRO
+        UserGate publish_mdns_service_nr
+                        ENDM
+
+; Set TXT record of mDNS service. Default is an empty TXT record.
+; IN  BX                Handle
+; IN  ES:(E)DI          TXT strings (normally key=value), each ended by a null.
+;                       The list is ended by an empty string. Max 400 bytes
+; OUT CY                Failure
+SetMdnsServiceTxt       MACRO
+        UserGate set_mdns_service_txt_nr
+                        ENDM
+
+; Get current instance label of mDNS service
+; IN  BX                Handle
+; IN  (E)CX             Size of buffer
+; IN  ES:(E)DI          Buffer
+; OUT (E)AX             Length of label, CY if not published yet (probing)
+GetMdnsServiceName      MACRO
+        UserGate get_mdns_service_name_nr
+                        ENDM
+
+; Remove mDNS service (sends goodbye packets)
+; IN  BX                Handle
+CloseMdnsService        MACRO
+        UserGate close_mdns_service_nr
+                        ENDM
+
 ; IN  EDX               IP address
 ; IN  ES:(E)DI          Mac buffer
 IPToMac                MACRO

@@ -41,6 +41,8 @@
 
 #define DNS_TYPE_A          1
 #define DNS_TYPE_PTR        12
+#define DNS_TYPE_TXT        16
+#define DNS_TYPE_SRV        33
 #define DNS_TYPE_NSEC       47
 #define DNS_TYPE_ANY        255
 

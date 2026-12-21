@@ -81,6 +81,7 @@ extern "C" {
 #define BITMAP_HANDLE      0xDB57
 #define INI_HANDLE             0xEAF3
 #define USB_PIPE_HANDLE    0xFA3E
+#define MDNS_HANDLE        0x4D3A
 
 // special user-mode gates
 
