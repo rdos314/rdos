@@ -2428,8 +2428,10 @@ void __far MdnsThread(void *param)
 #                ("_service._tcp.local"). "._udp" is also accepted, and
 #                so is a trailing ".local" or ".". The label is 1-63
 #                bytes of UTF-8 without dots or control characters.
-#                The service name is 1-15 letters, digits or hyphens
-#                (RFC 6335)
+#                The label is optional ("_service._tcp"); the first
+#                label of the host name is then used. The service
+#                name is 1-15 letters, digits or hyphens (RFC 6335),
+#                and its leading underscore is optional ("ux700._tcp")
 #
 #   Returns....: TRUE if valid
 #
@@ -2439,6 +2441,7 @@ static int ParseServiceName(const char *name, char *label, char *type)
     int len = strlen(name);
     int dot;
     int start;
+    int svc;
     int i;
     char ch;
 
@@ -2451,7 +2454,7 @@ static int ParseServiceName(const char *name, char *label, char *type)
     if (len > 6 && SameText(name + len - 6, ".local", 6))
         len -= 6;
 
-    if (len < 7 || name[len - 5] != '.')
+    if (len < 6 || name[len - 5] != '.')
         return 0;
 
     if (!SameText(name + len - 4, "_tcp", 4) && !SameText(name + len - 4, "_udp", 4))
@@ -2464,13 +2467,21 @@ static int ParseServiceName(const char *name, char *label, char *type)
     while (start >= 0 && name[start] != '.')
         start--;
 
-    if (start <= 0 || start > DNS_MAX_LABEL)
+    /* start < 0: no instance label, so the host name is used */
+
+    if (start == 0 || start > DNS_MAX_LABEL)
         return 0;
 
-    if (dot - start - 1 < 2 || dot - start - 1 > 16 || name[start + 1] != '_')
+    /* the leading underscore of the service name is optional */
+
+    svc = start + 1;
+    if (name[svc] == '_')
+        svc++;
+
+    if (dot - svc < 1 || dot - svc > 15)
         return 0;
 
-    for (i = start + 2; i < dot; i++)
+    for (i = svc; i < dot; i++)
     {
         ch = name[i];
         if (!(ch >= 'a' && ch <= 'z') && !(ch >= 'A' && ch <= 'Z') && !(ch >= '0' && ch <= '9') && ch != '-')
@@ -2479,18 +2490,24 @@ static int ParseServiceName(const char *name, char *label, char *type)
 
     /* instance label */
 
-    for (i = 0; i < start; i++)
+    if (start < 0)
+        strcpy(label, BaseLabel);
+    else
     {
-        ch = name[i];
-        if ((unsigned char)ch < 0x20 || ch == 0x7F || ch == '.')
-            return 0;
+        for (i = 0; i < start; i++)
+        {
+            ch = name[i];
+            if ((unsigned char)ch < 0x20 || ch == 0x7F || ch == '.')
+                return 0;
+        }
+
+        memcpy(label, name, start);
+        label[start] = 0;
     }
 
-    memcpy(label, name, start);
-    label[start] = 0;
-
-    memcpy(type, name + start + 1, len - start - 1);
-    strcpy(type + len - start - 1, ".local");
+    type[0] = '_';
+    memcpy(type + 1, name + svc, len - svc);
+    strcpy(type + 1 + len - svc, ".local");
     return 1;
 }
 
@@ -2715,7 +2732,8 @@ static void CloseService(int h)
 #
 #   Purpose....: Publish mDNS service gate
 #
-#   In params..: ES:(E)DI   Service instance name ("label._http._tcp")
+#   In params..: ES:(E)DI   Service instance name ("label._http._tcp"),
+#                           or "_http._tcp" / "http._tcp" to use the host name
 #                CX         Port
 #   Returns....: BX         Handle, CY on failure
 #
