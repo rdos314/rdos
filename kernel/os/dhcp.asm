@@ -25,7 +25,9 @@
 ; The author of this program may be contacted at leif@rdos.net
 ;
 ; DHCP.ASM
-; DHCP client implementation
+; DHCP relay / server, that links a second network adapter to the primary
+; network. The client is in dhcpcl.c, and shares dhcp_server,
+; dhcp_driver_sel, dhcp_done and dhcp_ip_lost with this module
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -48,14 +50,6 @@ Reverse MACRO
     rol eax,16
     xchg al,ah
         ENDM
-
-dhcp_option     STRUC
-
-dhcp_opt_next   DW ?
-dhcp_opt_code   DB ?
-dhcp_opt_callb  DD ?,?
-
-dhcp_option     ENDS
 
 dhcp_serv_data  STRUC
 
@@ -82,12 +76,13 @@ dhcp_relay_entry        ENDS
 
 data    SEGMENT byte public 'DATA'
 
-dhcp_ident              DD ?
-dhcp_wanted_ip      DD ?
+    public dhcp_server
+    public dhcp_driver_sel
+    public dhcp_done
+    public dhcp_ip_lost
+
 dhcp_server             DD ?
-dhcp_option_list    DW ?
 dhcp_driver_sel     DW ?
-dhcp_lease      DD ?
 dhcp_ip         DD ?
 dhcp_ip2        DD ?
 ;dhcp_mask2      DD ?
@@ -97,7 +92,7 @@ dhcp_relay_arr      DW 256 DUP(?)
 
 dhcp_enabled    DB ?
 dhcp_done       DB ?
-dhcp_rebind     DB ?
+dhcp_ip_lost    DB ?
 
 data    ENDS
 
@@ -105,13 +100,17 @@ data    ENDS
     extrn is_ip_in_use:near
     extrn define_ip:near
     extrn get_gateway_driver:near
-    extrn get_host_name:near
     extrn ping_gateway:near
     extrn GetIPNumber:near
     extrn GetValue:near
     extrn GetEnvStr:near
-    extrn RebindGateway:near
     extrn CreateUnboundIp:near
+
+    extrn InitDhcpClient:far
+    extrn DhcpClientThread:far
+    extrn DhcpClientLinkUp:far
+    extrn DhcpClientReceive:far
+    extrn DhcpSendToDriver:far
 
 _TEXT    SEGMENT byte public 'CODE'
 
@@ -132,69 +131,9 @@ _TEXT    SEGMENT byte public 'CODE'
     public dhcp_link_up
 
 dhcp_link_up    Proc near
-    push ds
-    push eax
-;
-    mov eax,SEG data
-    mov ds,eax
-    mov ds:dhcp_lease,1
-
-dluDone:
-    pop eax
-    pop ds
+    call DhcpClientLinkUp
     ret
 dhcp_link_up    Endp
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           CreateDhcpReqBroadcast
-;
-;       Purpose:        Create a req DHCP broadcast header
-;
-;       Parameters:     CX              Number of bytes to allocate
-;                       FS              Driver selector
-;
-;       Returns:        NC              Ok
-;                       ES:EDI          Allocate buffer
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-ip_options      DB 0
-
-CreateDhcpReqBroadcast  Proc near
-    push ds
-    push eax
-    push ecx
-    push esi
-;
-    mov eax,cs
-    mov ds,eax
-    mov esi,OFFSET ip_options
-    mov al,17
-    mov ah,30
-    movzx ecx,cx
-    add ecx,8
-    CreateBroadcastIp
-    jc create_req_br_done
-;       
-    mov ax,67
-    xchg al,ah
-    mov es:[edi].udp_dest,ax
-;
-    mov ax,68
-    xchg al,ah
-    mov es:[edi].udp_source,ax
-    add edi,8
-    clc
-
-create_req_br_done:
-    pop esi
-    pop ecx
-    pop eax
-    pop ds
-    ret
-CreateDhcpReqBroadcast  Endp
-
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
@@ -209,6 +148,8 @@ CreateDhcpReqBroadcast  Endp
 ;                       ES:DI       Allocate buffer
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+ip_options      DB 0
 
 CreateUnboundDhcpBroadcast  Proc near
     push ds
@@ -2132,847 +2073,6 @@ receive_serv_free:
 ReceiveServerDhcp       Endp
 
         
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           ClientSize
-;
-;       Purpose:        Size of client hardware address
-;
-;       Parameters:     DS              Class selector
-;                       FS              Driver selector
-;
-;       Returns:        ECX              Size of client address
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-ClientSize      Proc near
-    movzx ecx,ds:addr_len
-    add ecx,2
-    ret
-ClientSize      Endp
-    
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           ClientData
-;
-;       Purpose:        Copy client hardware address
-;
-;       Parameters:     DS              Class selector
-;                       FS              Driver selector
-;                       ES:EDI       Position to copy at
-;
-;       Returns:        ES:EDI       New position
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-ClientData      Proc near
-    push ds
-    push esi
-    push ecx
-;
-    movzx ecx,ds:addr_len
-    mov al,61
-    stosb
-    mov es:[edi],cl
-    inc edi
-    call fword ptr fs:d_address
-    rep movsb
-;
-    pop ecx
-    pop esi
-    pop ds
-    ret
-ClientData      Endp
-    
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           ParamSize
-;
-;       Purpose:        Size of parameters
-;
-;       Parameters:     DS              Class selector
-;                       FS              Driver selector
-;
-;       Returns:        CX              Size of client address
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-ParamSize       Proc near
-    push ds
-    push ebx
-;
-    mov ecx,2
-    mov ebx,SEG data
-    mov ds,ebx
-    mov bx,ds:dhcp_option_list
-
-param_size_loop:
-    or bx,bx
-    jz param_size_done
-;
-    inc cx
-    mov ds,bx
-    mov bx,ds:dhcp_opt_next
-    jmp param_size_loop
-
-param_size_done:
-    pop ebx
-    pop ds
-    ret
-ParamSize       Endp
-    
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           ParamData
-;
-;       Purpose:        Fill in param data
-;
-;       Parameters:     DS              Class selector
-;                       FS              Driver selector
-;                       ES:EDI       Position to copy at
-;
-;       Returns:        ES:EDI       New position
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-ParamData       Proc near
-    push ds
-    push ebx
-    push esi
-    push ecx
-;
-    xor cl,cl
-    mov al,55
-    stosb
-    mov esi,edi
-    inc edi
-;
-    mov ebx,SEG data
-    mov ds,ebx
-    mov bx,ds:dhcp_option_list
-
-param_data_loop:
-    or bx,bx
-    jz param_data_done
-;
-    inc cl
-    mov ds,bx
-    mov al,ds:dhcp_opt_code
-    stosb
-;
-    mov bx,ds:dhcp_opt_next
-    jmp param_data_loop
-
-param_data_done:
-    mov es:[esi],cl
-;
-    pop ecx
-    pop esi
-    pop ebx
-    pop ds
-    ret
-ParamData       Endp
-    
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           LeaseSize
-;
-;       Purpose:        Size of IP lease time
-;
-;       Parameters:     DS              Class selector
-;                       FS              Driver selector
-;
-;       Returns:        ECX              Size of client address
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-LeaseSize       Proc near
-    mov ecx,6
-    ret
-LeaseSize       Endp
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           LeaseData
-;
-;       Purpose:        Copy IP lease time
-;
-;       Parameters:     DS              Class selector
-;                       FS              Driver selector
-;                       ES:EDI       Position to copy at
-;
-;       Returns:        ES:EDI       New position
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-LeaseData       Proc near
-    push eax
-;
-    mov al,51
-    stosb
-    mov al,4
-    stosb
-    mov eax,DEFAULT_LEASE
-    Reverse
-    stosd
-;
-    pop eax
-    ret
-LeaseData       Endp
-    
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           ServerSize
-;
-;       Purpose:        Size of server IP
-;
-;       Parameters:     DS              Class selector
-;                       FS              Driver selector
-;
-;       Returns:        ECX              Size of server IP
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-ServerSize      Proc near
-    mov ecx,6
-    ret
-ServerSize      Endp
-    
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           ServerData
-;
-;       Purpose:        Copy server IP
-;
-;       Parameters:     DS              Class selector
-;                       FS              Driver selector
-;                       ES:EDI       Position to copy at
-;
-;       Returns:        ES:EDI       New position
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-ServerData      Proc near
-    push ds
-    push eax
-;
-    mov al,54
-    stosb
-    mov al,4
-    stosb
-;
-    mov eax,SEG data
-    mov ds,eax
-    mov eax,ds:dhcp_server
-    stosd
-;
-    pop eax
-    pop ds
-    ret
-ServerData      Endp
-    
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           ReqIpSize
-;
-;       Purpose:        Size of client IP
-;
-;       Parameters:     DS              Class selector
-;                       FS              Driver selector
-;
-;       Returns:        ECX              Size of client IP
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-ReqIpSize       Proc near
-    mov ecx,6
-    ret
-ReqIpSize       Endp
-    
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           ReqIpData
-;
-;       Purpose:        Copy client IP
-;
-;       Parameters:     DS              Class selector
-;                       FS              Driver selector
-;                       ES:EDI       Position to copy at
-;
-;       Returns:        ES:EDI       New position
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-ReqIpData       Proc near
-    push ds
-    push eax
-;
-    mov al,50
-    stosb
-    mov al,4
-    stosb
-;
-    mov eax,SEG data
-    mov ds,eax
-    mov eax,ds:dhcp_wanted_ip
-    stosd
-;
-    pop eax
-    pop ds
-    ret
-ReqIpData       Endp
-
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           HostNameSize
-;
-;       Purpose:        Size of client host name
-;
-;       Parameters:     DS              Class selector
-;                       FS              Driver selector
-;
-;       Returns:        ECX              Size of client IP
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-HostNameSize       Proc near
-    push ds
-    push eax
-    push esi
-;    
-    call get_host_name
-    mov ds,eax
-    xor esi,esi
-    mov ecx,2
-
-hnsLoop:
-    lodsb
-    or al,al
-    jz hnsOk
-;
-    inc ecx
-    jmp hnsLoop
-
-hnsOk:
-    pop esi
-    pop eax
-    pop ds
-    ret
-HostNameSize       Endp
-    
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           HostNameData
-;
-;       Purpose:        Copy client host name
-;
-;       Parameters:     DS              Class selector
-;                       FS              Driver selector
-;                       ES:EDI       Position to copy at
-;
-;       Returns:        ES:EDI       New position
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-HostNameData       Proc near
-    push ds
-    push eax
-    push ecx
-    push esi
-;
-    call get_host_name
-    mov ds,eax
-    xor esi,esi
-;
-    mov al,12
-    stosb
-;
-    push edi
-    inc edi
-;    
-    xor esi,esi
-    xor ecx,ecx
-
-hndLoop:
-    lodsb
-    or al,al
-    jz hndOk
-;
-    stosb
-    inc ecx
-    jmp hndLoop
-
-hndOk:
-    pop esi
-    mov es:[esi],cl
-;
-    pop esi
-    pop ecx
-    pop eax
-    pop ds
-    ret
-HostNameData       Endp
-    
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           DeclIpSize
-;
-;       Purpose:        Size of declined IP
-;
-;       Parameters:     DS              Class selector
-;                       FS              Driver selector
-;
-;       Returns:        ECX              Size of client IP
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-DeclIpSize      Proc near
-    mov ecx,6
-    ret
-DeclIpSize      Endp
-    
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           DeclIpData
-;
-;       Purpose:        Copy declined client IP
-;
-;       Parameters:     DS              Class selector
-;                       FS              Driver selector
-;                       ES:EDI       Position to copy at
-;
-;       Returns:        ES:EDI       New position
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-DeclIpData      Proc near
-    push ds
-    push eax
-;
-    mov al,50
-    stosb
-    mov al,4
-    stosb
-;
-    mov eax,SEG data
-    mov ds,eax
-    mov eax,ds:dhcp_ip
-    stosd
-;
-    pop eax
-    pop ds
-    ret
-DeclIpData      Endp
-    
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;
-;           NAME:           DhcpDiscover
-;
-;           DESCRIPTION:    Send DHCP discover for a driver
-;
-;       PARAMETERS:         DS              Class selector
-;                           FS              Driver selector
-;
-;           RETURNS:        
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-;       size-proc                   data-proc
-
-DiscOptTab:
-d00 DD OFFSET ClientSize,       OFFSET ClientData
-d01 DD OFFSET ParamSize,        OFFSET ParamData
-d02 DD OFFSET LeaseSize,        OFFSET LeaseData
-d03 DD OFFSET ReqIpSize,        OFFSET ReqIpData
-d04 DD OFFSET HostNameSize,     OFFSET HostNameData
-d05 DD -1
-
-DhcpDiscover    Proc far
-    mov edx,SIZE dhcp_header + 1
-    mov ebx,OFFSET DiscOptTab
-
-dhcp_disc_size_loop:
-    mov eax,cs:[ebx]
-    cmp eax,-1
-    jz dhcp_disc_size_ok
-;
-    call dword ptr cs:[ebx]
-    add edx,ecx
-    add ebx,8
-    jmp dhcp_disc_size_loop
-
-dhcp_disc_size_ok:
-    mov ecx,edx
-    push ecx
-    call CreateUnboundDhcpBroadcast
-    jc dhcp_disc_fail
-;
-    mov es:[edi].dhcp_op,1
-    mov al,ds:class_id
-    mov es:[edi].dhcp_hw_type,al
-    mov al,ds:addr_len
-    mov es:[edi].dhcp_hw_len,al
-    mov es:[edi].dhcp_hops,0
-    push ds
-    mov eax,SEG data
-    mov ds,eax
-    mov eax,ds:dhcp_ident
-    or eax,eax
-    jnz dhcp_ident_ok
-;       
-    GetSystemTime
-
-dhcp_ident_ok:
-    mov ds:dhcp_ident,eax
-    pop ds
-    mov es:[edi].dhcp_id,eax
-    mov es:[edi].dhcp_elapsed,0
-    mov es:[edi].dhcp_flags,80h
-    mov es:[edi].dhcp_client_ip,0
-    mov es:[edi].dhcp_req_ip,0
-    mov es:[edi].dhcp_server_ip,0
-    mov es:[edi].dhcp_relay_ip,0
-    mov es:[edi].dhcp_magic,63538263h
-    mov es:[edi].dhcp_msg_code,53
-    mov es:[edi].dhcp_msg_len,1
-    mov es:[edi].dhcp_msg_type,1
-;
-    push edi
-    mov ecx,34h
-    add edi,OFFSET dhcp_hw_addr
-    xor eax,eax
-    rep stosd
-    pop edi
-;
-    movzx ecx,ds:addr_len
-    push ds
-    push edi
-    call fword ptr fs:d_address
-    add edi,OFFSET dhcp_hw_addr
-    rep movsb
-    pop edi
-    pop ds
-;
-    push edi
-    add edi,SIZE dhcp_header
-    mov ebx,OFFSET DiscOptTab
-
-dhcp_disc_data_loop:
-    mov eax,cs:[ebx]
-    cmp eax,-1
-    jz dhcp_disc_data_ok
-;
-    call dword ptr cs:[ebx+4]
-    add ebx,8
-    jmp dhcp_disc_data_loop
-
-dhcp_disc_data_ok:
-    mov al,-1
-    stosb
-;
-    pop edi
-    pop ecx
-    call SendDhcpBroadcast
-    jmp dhcp_disc_done
-
-dhcp_disc_fail:
-    pop ecx
-
-dhcp_disc_done:
-    ret
-DhcpDiscover    Endp
-
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;
-;           NAME:           DhcpRequest
-;
-;           DESCRIPTION:    Send DHCP request for a driver
-;
-;       PARAMETERS:     DS              Class selector
-;                           FS              Driver selector
-;
-;           RETURNS:        
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-;       size-proc                   data-proc
-
-ReqOptTab:
-ro00 DD OFFSET ClientSize,          OFFSET ClientData
-ro01 DD OFFSET ParamSize,           OFFSET ParamData
-ro02 DD OFFSET LeaseSize,           OFFSET LeaseData
-ro03 DD OFFSET ReqIpSize,           OFFSET ReqIpData
-ro04 DD OFFSET ServerSize,          OFFSET ServerData
-ro05 DD OFFSET HostNameSize,        OFFSET HostNameData
-ro06 DD -1
-
-DhcpRequest     Proc far
-    mov edx,SIZE dhcp_header + 1
-    mov ebx,OFFSET ReqOptTab
-
-dhcp_req_size_loop:
-    mov eax,cs:[ebx]
-    cmp eax,-1
-    jz dhcp_req_size_ok
-;
-    call dword ptr cs:[ebx]
-    add edx,ecx
-    add ebx,8
-    jmp dhcp_req_size_loop
-
-dhcp_req_size_ok:
-    push ds
-    mov eax,SEG data
-    mov ds,eax
-    mov al,ds:dhcp_rebind
-    pop ds
-;
-    mov ecx,edx
-    push ecx
-    or al,al
-    jz dhcp_req_renew
-;
-    call CreateUnboundDhcpBroadcast
-    jmp dhcp_req_header_ok
-
-dhcp_req_renew:
-    call CreateDhcpReqBroadcast
-
-dhcp_req_header_ok:
-    jc dhcp_req_fail
-;
-    mov es:[edi].dhcp_op,1
-    mov al,ds:class_id
-    mov es:[edi].dhcp_hw_type,al
-    mov al,ds:addr_len
-    mov es:[edi].dhcp_hw_len,al
-    mov es:[edi].dhcp_hops,0
-    push ds
-    mov eax,SEG data
-    mov ds,eax
-    mov eax,ds:dhcp_ident
-    pop ds
-    mov es:[edi].dhcp_id,eax
-    mov es:[edi].dhcp_elapsed,0
-    mov es:[edi].dhcp_flags,80h
-    mov es:[edi].dhcp_client_ip,0
-    mov es:[edi].dhcp_req_ip,0
-    mov es:[edi].dhcp_server_ip,0
-    mov es:[edi].dhcp_relay_ip,0
-    mov es:[edi].dhcp_magic,63538263h
-    mov es:[edi].dhcp_msg_code,53
-    mov es:[edi].dhcp_msg_len,1
-    mov es:[edi].dhcp_msg_type,3
-;
-    push edi
-    mov ecx,34h
-    add edi,OFFSET dhcp_hw_addr
-    xor eax,eax
-    rep stosd
-    pop edi
-;
-    movzx ecx,ds:addr_len
-    push ds
-    push edi
-    call fword ptr fs:d_address
-    add edi,OFFSET dhcp_hw_addr
-    rep movsb
-    pop edi
-    pop ds
-;
-    push edi
-    add edi,SIZE dhcp_header
-    mov ebx,OFFSET ReqOptTab
-
-dhcp_req_data_loop:
-    mov eax,cs:[ebx]
-    cmp eax,-1
-    jz dhcp_req_data_ok
-;
-    call dword ptr cs:[ebx+4]
-    add ebx,8
-    jmp dhcp_req_data_loop
-
-dhcp_req_data_ok:
-    mov al,-1
-    stosb
-;
-    pop edi
-    pop ecx
-    call SendDhcpBroadcast
-    jmp dhcp_req_done
-
-dhcp_req_fail:
-    pop ecx
-
-dhcp_req_done:
-    ret
-DhcpRequest     Endp
-
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;
-;           NAME:           DhcpDecline
-;
-;           DESCRIPTION:    Send DHCP decline for a driver
-;
-;       PARAMETERS:     DS              Class selector
-;                           FS              Driver selector
-;
-;           RETURNS:        
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-;       size-proc                   data-proc
-
-DeclOptTab:
-de00 DD OFFSET ClientSize,          OFFSET ClientData
-de01 DD OFFSET DeclIpSize,          OFFSET DeclIpData
-de02 DD OFFSET ServerSize,          OFFSET ServerData
-de03 DD -1
-
-DhcpDecline     Proc far
-    mov edx,SIZE dhcp_header + 1
-    mov ebx,OFFSET DeclOptTab
-
-dhcp_decl_size_loop:
-    mov eax,cs:[ebx]
-    cmp eax,-1
-    jz dhcp_decl_size_ok
-;
-    call dword ptr cs:[ebx]
-    add edx,ecx
-    add ebx,8
-    jmp dhcp_decl_size_loop
-
-dhcp_decl_size_ok:
-    mov ecx,edx
-    push ecx
-    call CreateDhcpReqBroadcast
-    mov es:[edi].dhcp_op,1
-    mov al,ds:class_id
-    mov es:[edi].dhcp_hw_type,al
-    mov al,ds:addr_len
-    mov es:[edi].dhcp_hw_len,al
-    mov es:[edi].dhcp_hops,0
-;
-    push ds
-    mov eax,SEG data
-    mov ds,eax
-    mov eax,ds:dhcp_ident
-    pop ds
-    mov es:[edi].dhcp_id,eax
-    mov es:[edi].dhcp_elapsed,0
-    mov es:[edi].dhcp_flags,0
-    mov es:[edi].dhcp_client_ip,0
-    mov es:[edi].dhcp_req_ip,0
-    mov es:[edi].dhcp_server_ip,0
-    mov es:[edi].dhcp_relay_ip,0
-    mov es:[edi].dhcp_magic,63538263h
-    mov es:[edi].dhcp_msg_code,53
-    mov es:[edi].dhcp_msg_len,1
-    mov es:[edi].dhcp_msg_type,4
-;
-    push edi
-    mov ecx,34h
-    add edi,OFFSET dhcp_hw_addr
-    xor eax,eax
-    rep stosd
-    pop edi
-;
-    movzx ecx,ds:addr_len
-    push ds
-    push edi
-    call fword ptr fs:d_address
-    add edi,OFFSET dhcp_hw_addr
-    rep movsb
-    pop edi
-    pop ds
-;
-    push edi
-    add edi,SIZE dhcp_header
-    mov ebx,OFFSET DeclOptTab
-
-dhcp_decl_data_loop:
-    mov eax,cs:[ebx]
-    cmp eax,-1
-    jz dhcp_decl_data_ok
-;
-    call dword ptr cs:[ebx+4]
-    add ebx,8
-    jmp dhcp_decl_data_loop
-
-dhcp_decl_data_ok:
-    mov al,-1
-    stosb
-;
-    pop edi
-    pop ecx
-    call SendDhcpBroadcast
-    ret
-DhcpDecline     Endp
-
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;
-;           NAME:           AddDhcpOption
-;
-;           DESCRIPTION:    Add a requested DHCP option to ask for
-;
-;       PARAMETERS:     AL              Option code
-;                       ES:EDI          Callback
-;                              ES:EDI   Pointer to option data
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-add_dhcp_option_name    DB 'Add DHCP Option',0
-
-add_dhcp_option Proc far
-    push ds
-    push es
-    push eax
-    push edx
-;
-    mov edx,es
-    push eax
-    mov eax,SIZE dhcp_option
-    AllocateSmallGlobalMem
-    pop eax
-    mov es:dhcp_opt_code,al
-    mov dword ptr es:dhcp_opt_callb,edi
-    mov word ptr es:dhcp_opt_callb+4,dx
-    mov eax,SEG data
-    mov ds,eax
-    mov ax,ds:dhcp_option_list
-    mov es:dhcp_opt_next,ax
-    mov ds:dhcp_option_list,es
-;
-    pop edx
-    pop eax
-    pop es
-    pop ds
-    ret
-add_dhcp_option Endp
-
-
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
 ;
@@ -3008,7 +2108,11 @@ IsDhcpDone      Endp
 ;
 ;           NAME:           IsDhcpActive
 ;
-;           DESCRIPTION:    Check if DHCP is active
+;           DESCRIPTION:    Check if our IP address is valid. The configured IP is valid
+;                           without a lease, until a server or another node tells
+;                           us otherwise. It is not valid after the lease is lost
+;
+;           RETURNS:        NC      Valid
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -3020,18 +2124,11 @@ IsDhcpActive      Proc near
 ;
     mov eax,SEG data
     mov ds,eax
-    mov eax,ds:dhcp_server
-    or eax,eax
-    jnz is_dhcp_active_ok
-;
-    mov eax,ds:dhcp_lease
-    cmp eax,1
-    ja is_dhcp_active_ok
-;
+    mov al,ds:dhcp_ip_lost
+    or al,al
     stc
-    jmp is_dhcp_active_done
-
-is_dhcp_active_ok:
+    jnz is_dhcp_active_done
+;
     clc
 
 is_dhcp_active_done:
@@ -3088,191 +2185,6 @@ ReceiveError    Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
-;       Name:           ReceiveNak
-;
-;       Purpose:        Receive NAK
-;
-;       Parameters:         ES:EDI  UDP data
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-ReceiveNak    Proc near
-    push ds
-    push eax
-;       
-    mov eax,SEG data
-    mov ds,eax
-    mov ds:dhcp_server,0
-    mov ds:dhcp_lease,1    
-    inc ds:dhcp_ident
-;
-    pop eax
-    pop ds
-    ret
-ReceiveNak    Endp
-
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           ReceiveOffer
-;
-;       Purpose:        Receive offer
-;
-;       Parameters:         ES:EDI  UDP data
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-ReceiveOffer    Proc near
-    push ds
-    push fs
-    push eax
-    push ebx
-    push esi
-;       
-    mov eax,SEG data
-    mov ds,eax
-    mov al,ds:dhcp_enabled
-    or al,al
-    jnz receive_offer_ok
-;
-    mov ds:dhcp_driver_sel,gs
-    jmp receive_offer_leave
-
-receive_offer_ok:
-    mov eax,es:[edi].dhcp_req_ip
-    mov ds:dhcp_wanted_ip,eax
-;
-    mov eax,ds:dhcp_server
-    or eax,eax
-    jnz receive_offer_leave
-;
-    add edi,SIZE dhcp_header
-
-receive_offer_loop:
-    mov al,es:[edi]
-    cmp al,54
-    jne receive_offer_next
-;
-    mov eax,es:[edi+2]
-    mov ds:dhcp_server,eax
-;
-    push es
-    push edi
-    mov eax,cs
-    mov es,eax
-    mov edi,OFFSET DhcpRequest
-    NetBroadcast
-    pop edi
-    pop es
-    jmp receive_offer_leave
-
-receive_offer_next:
-    inc edi
-    sub ecx,1
-    jz receive_offer_leave
-;
-    movzx eax,byte ptr es:[edi]
-    inc eax
-    add edi,eax
-    sub ecx,eax
-    ja receive_offer_loop
-
-receive_offer_leave:
-    pop esi
-    pop ebx
-    pop eax
-    pop fs
-    pop ds
-    ret
-ReceiveOffer    Endp
-
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           ReceiveAck
-;
-;       Purpose:        Receive ACK
-;
-;       Parameters:         ES:EDI  UDP data
-;                       GS      Driver selector
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-ReceiveAck      Proc near
-    push ds
-    push fs
-    push eax
-    push ebx
-    push edx
-;
-    mov edx,es:[edi].dhcp_req_ip
-    mov eax,SEG data
-    mov ds,eax
-    mov ds:dhcp_ip,edx
-;
-    add edi,SIZE dhcp_header
-
-receive_ack_loop:
-    mov al,es:[edi]
-    cmp al,-1
-    je receive_ack_leave
-;
-    mov bx,ds:dhcp_option_list
-
-receive_ack_opt_loop:
-    or bx,bx
-    jz receive_ack_next
-;
-    mov fs,ebx
-    mov bx,fs:dhcp_opt_next
-    cmp al,fs:dhcp_opt_code
-    jne receive_ack_opt_loop
-;
-    push ecx
-    push edi
-    movzx ecx,byte ptr es:[edi+1]
-    add edi,2
-    call fword ptr fs:dhcp_opt_callb
-    pop edi
-    pop ecx
-
-receive_ack_next:
-    inc edi
-    sub ecx,1
-    jz receive_ack_leave
-;
-    movzx eax,byte ptr es:[edi]
-    inc eax
-    add edi,eax
-    sub ecx,eax
-    ja receive_ack_loop
-
-receive_ack_leave:
-    mov ds:dhcp_driver_sel,gs
-    mov ds:dhcp_done,1
-;
-    mov eax,ds:dhcp_ip
-    call define_ip
-;
-    mov al,ds:dhcp_rebind
-    or al,al
-    jz receive_ack_done
-;
-    call RebindGateway
-    mov ds:dhcp_rebind,0
-
-receive_ack_done:
-    pop edx
-    pop ebx
-    pop eax
-    pop fs
-    pop ds
-    ret
-ReceiveAck      Endp
-
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
 ;       Name:           ReceiveClientDhcp
 ;
 ;       Purpose:        Receive notify from UDP
@@ -3283,17 +2195,6 @@ ReceiveAck      Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
     public ReceiveClientDhcp
-
-cl_receive_tab:
-cr00    DD OFFSET ReceiveError
-cr01    DD OFFSET ReceiveError
-cr02    DD OFFSET ReceiveOffer
-cr03    DD OFFSET ReceiveError
-cr04    DD OFFSET ReceiveError
-cr05    DD OFFSET ReceiveAck
-cr06    DD OFFSET ReceiveNak
-cr07    DD OFFSET ReceiveError
-cr08    DD OFFSET ReceiveError
 
 rl_receive_tab:
 rr00    DD OFFSET ReceiveError
@@ -3340,65 +2241,26 @@ receive_cl_dest_ok:
     cmp al,2
     jne receive_cl_free
 ;
-    mov al,es:[edi].dhcp_msg_code
-    cmp al,53
+    cmp dx,67
+    je receive_cl_free    
+;
+    call FindRelay
+    jc receive_cl_local
+;
+    cmp es:[edi].dhcp_msg_code,53
     jne receive_cl_free
 ;
     movzx ebx,es:[edi].dhcp_msg_type
     cmp ebx,8
     jae receive_cl_free
 ;
-    cmp dx,67
-    je receive_cl_free    
-;
-    call FindRelay
-    jc receive_cl_local
-
-receive_cl_relay:
     shl ebx,2
     call dword ptr cs:[ebx].rl_receive_tab    
     jmp receive_cl_free
 
 receive_cl_local:
-    mov eax,ds:dhcp_ident
-    cmp eax,es:[edi].dhcp_id
-    jne receive_cl_check
-;
-    shl ebx,2
-    call dword ptr cs:[ebx].cl_receive_tab    
-    jmp receive_cl_free
-
-receive_cl_check:
-    mov eax,ds:dhcp_server
-    or eax,eax
-    jz receive_cl_free
-;
-    add edi,SIZE dhcp_header
-
-receive_cl_insp_loop:
-    mov al,es:[edi]
-    cmp al,54
-    jne receive_cl_insp_next
-;
-    mov eax,es:[edi+2]
-    cmp eax,ds:dhcp_server
-    je receive_cl_free
-;
-    mov ds:dhcp_server,0
-    mov ds:dhcp_lease,1    
-    inc ds:dhcp_ident
-    jmp receive_cl_free
-
-receive_cl_insp_next:
-    inc edi
-    sub ecx,1
-    jz receive_cl_free
-;
-    movzx eax,byte ptr es:[edi]
-    inc eax
-    add edi,eax
-    sub ecx,eax
-    ja receive_cl_insp_loop
+    mov eax,gs
+    call DhcpClientReceive
 
 receive_cl_free:
     pop edx
@@ -3407,135 +2269,6 @@ receive_cl_free:
     pop ds
     ret
 ReceiveClientDhcp       Endp
-
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           define_lease
-;
-;       Purpose:        Define lease
-;
-;       Parameters:     ECX          Size of msg
-;                       ES:EDI       Lease time
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-define_lease_time      Proc far
-    push ds
-    push eax
-;
-    mov eax,SEG data
-    mov ds,eax
-    or ecx,ecx
-    jz define_lease_done
-;
-    mov eax,es:[edi]
-    Reverse
-    sub eax,10
-    ja define_lease_save
-;
-    mov eax,1
-
-define_lease_save:
-    mov ds:dhcp_lease,eax
-
-define_lease_done:
-    pop eax
-    pop ds
-    ret
-define_lease_time      Endp
-
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           HandleDiscoverDhcp
-;
-;       Purpose:        Handle discover DHCP
-;
-;       Parameters:     DS           Data seg
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-HandleDiscoverDhcp   Proc near
-    mov ds:dhcp_driver_sel,0
-;
-    mov eax,cs
-    mov es,eax
-    mov edi,OFFSET DhcpDiscover
-    NetBroadcast
-;
-    mov ax,500
-    WaitMilliSec    
-;    
-    mov ax,ds:dhcp_driver_sel
-    or ax,ax
-    jz hdidFailed
-;
-    mov edx,ds:dhcp_ip
-    call is_ip_in_use
-    jc hdidOk
-;
-    mov eax,cs
-    mov es,eax
-    mov edi,OFFSET DhcpDecline
-    NetBroadcast
-
-hdidFailed:
-    stc
-    jmp hdidDone
-
-hdidOk:
-    clc
-
-hdidDone:
-    ret
-HandleDiscoverDhcp  Endp
-
-        
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;       Name:           HandleRenewDhcp
-;
-;       Purpose:        Handle renew DHCP
-;
-;       Parameters:     DS           Data seg
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-HandleRenewDhcp   Proc near
-    mov ds:dhcp_driver_sel,0
-;
-    mov eax,cs
-    mov es,eax
-    mov edi,OFFSET DhcpRequest
-    NetBroadcast
-;
-    mov ax,500
-    WaitMilliSec    
-;    
-    mov ax,ds:dhcp_driver_sel
-    or ax,ax
-    jz hrdFailed
-;
-    mov edx,ds:dhcp_ip
-    call is_ip_in_use
-    jc hrdOk
-;
-    mov eax,cs
-    mov es,eax
-    mov edi,OFFSET DhcpDecline
-    NetBroadcast
-
-hrdFailed:
-    stc
-    jmp hdidDone
-
-hrdOk:
-    clc
-
-hrdDone:
-    ret
-HandleRenewDhcp  Endp
 
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -3585,9 +2318,6 @@ HandleDisabledDhcp   Endp
 
 dhcp_thread_name    DB 'DHCP',0
 
-ip_name         DB 'IP',0
-host_name       DB 'HOST',0
-
 dhcp_thread_pr:
     mov ax,250
     WaitMilliSec
@@ -3598,62 +2328,114 @@ dhcp_thread_pr:
     GetIpAddress
     mov ds:dhcp_ip,edx
 ;
-    mov ecx,8
-
-dtRedo:
     mov al,ds:dhcp_enabled
     or al,al
     jz dtDisabled
-
-dtEnabled:
-    mov eax,ds:dhcp_server
-    or eax,eax
-    jz dtDiscover
-
-dtRenew:
-    inc ds:dhcp_ident
-    call HandleRenewDhcp
-    jnc dtNext
-
-dtFail:
-    mov ecx,8
-    mov ds:dhcp_server,0
-    mov ds:dhcp_lease,1    
-    mov ds:dhcp_rebind,1    
-    inc ds:dhcp_ident
-
-dtDiscover:
-    call HandleDiscoverDhcp
-    jnc dtNext
-;    
-    mov ds:dhcp_server,0
-    mov ds:dhcp_lease,1    
-    jmp dtNext
+;
+    call DhcpClientThread       ; never returns
 
 dtDisabled:
     call HandleDisabledDhcp
-    jmp dtDone
-
-dtNext:
-    or ecx,ecx
-    jz dtWait
-;
-    sub ecx,1
-    jnz dtWait
-;
-    mov ds:dhcp_done,1
-
-dtWait:
-    mov ax,1000
-    WaitMilliSec    
-;
-    sub ds:dhcp_lease,1
-    jnz dtWait
-;
-    jmp dtRedo
 
 dtDone:
     Retf16                      ; kernel thread: 16-bit far return to do_terminate
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;       Name:           DhcpIsIpInUse
+;
+;       Purpose:        Check if IP is used by another node, for dhcpcl.c
+;
+;       Parameters:     EDX     IP
+;
+;       Returns:        EAX     TRUE if in use
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+    public DhcpIsIpInUse
+
+DhcpIsIpInUse   Proc near
+    call is_ip_in_use
+    mov eax,0
+    jc diuDone
+;
+    inc eax
+
+diuDone:
+    ret
+DhcpIsIpInUse   Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;       Name:           DhcpCreateUnboundIp
+;
+;       Purpose:        Create broadcast UDP datagram with source IP 0, for dhcpcl.c
+;
+;       Parameters:     EAX     Driver selector
+;                       ECX     Size of IP data
+;
+;       Returns:        ES:EDI  IP data, ES = 0 on failure
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+    public DhcpCreateUnboundIp
+
+DhcpCreateUnboundIp     Proc near
+    push ds
+    push fs
+    push eax
+    push ebx
+    push ecx
+    push edx
+    push esi
+;
+    mov fs,eax
+    mov eax,cs
+    mov ds,eax
+    mov esi,OFFSET ip_options
+    mov al,17
+    mov ah,30
+    call CreateUnboundIp
+;
+    pop esi
+    pop edx
+    pop ecx
+    pop ebx
+    pop eax
+    pop fs
+    pop ds
+    ret
+DhcpCreateUnboundIp     Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;       Name:           DhcpBroadcast
+;
+;       Purpose:        Call DhcpSendToDriver in dhcpcl.c for each driver
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+    public DhcpBroadcast
+
+dhcp_broadcast_one      Proc far
+    mov eax,fs
+    call DhcpSendToDriver
+    ret
+dhcp_broadcast_one      Endp
+
+DhcpBroadcast   Proc near
+    push es
+    pushad
+;
+    mov eax,cs
+    mov es,eax
+    mov edi,OFFSET dhcp_broadcast_one
+    NetBroadcast
+;
+    popad
+    pop es
+    ret
+DhcpBroadcast   Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;       
@@ -3722,15 +2504,10 @@ init_task_dhcp       PROC near
     mov ebx,SEG data
     mov ds,ebx
     mov es,ebx
-    mov es:dhcp_option_list,0
     mov es:dhcp_driver_sel,0
     mov es:dhcp_server,0
     mov es:dhcp_done,0
-    mov es:dhcp_rebind,0
-    mov es:dhcp_lease,DEFAULT_LEASE
-    GetIpAddress
-    mov es:dhcp_wanted_ip,edx
-    mov es:dhcp_ident,0
+    mov es:dhcp_ip_lost,0
     mov edi,OFFSET dhcp_serv_arr
     mov ecx,256
     xor ax,ax
@@ -3768,15 +2545,7 @@ init_dhcp_enabled_ok:
     mov ax,get_dhcp_entry_nr
     RegisterBimodalUserGate
 ;
-    mov esi,OFFSET add_dhcp_option
-    mov edi,OFFSET add_dhcp_option_name
-    xor cl,cl
-    mov ax,add_dhcp_option_nr
-    RegisterOsGate
-;
-    mov al,51
-    mov edi,OFFSET define_lease_time
-    AddDhcpOption
+    call InitDhcpClient
 ;
     mov eax,cs
     mov ds,eax
@@ -3784,7 +2553,7 @@ init_dhcp_enabled_ok:
     mov esi,OFFSET dhcp_thread_pr
     mov edi,OFFSET dhcp_thread_name
     mov ax,3
-    mov ecx,stack0_size
+    mov ecx,2000h
     CreateThread
 ;
     ret
