@@ -38,7 +38,11 @@ INCLUDE ..\user.inc
 INCLUDE ..\os.inc
 INCLUDE system.inc
 INCLUDE net.inc
+INCLUDE exec.def
 
+
+CAPTURE_NAME_SIZE       = 128
+CAPTURE_OPEN_TRIES      = 120       ; 500 ms each
 
 arp_data    STRUC
 
@@ -90,6 +94,7 @@ capture_handle      DW ?
 capture_thread      DW ?
 capture_list    DD ?
 capture_section     section_typ <>
+capture_name        DB CAPTURE_NAME_SIZE DUP(?)
 
 arp_section             section_typ <>
 arp_rec_list        DW ?
@@ -101,6 +106,13 @@ class_count             DW ?
 class_arr               DW 20h DUP(?)
 protocol_count      DW ?
 protocol_arr        DW 20h DUP(?)
+
+probe_section           section_typ <>
+probe_protocol          DW ?
+probe_driver            DW ?
+probe_active            DB ?
+probe_found             DB ?
+probe_addr              DB 16 DUP(?)
 
 net_link_up_hooks      DB ?
 net_link_up_hook_arr   DD 2*16 DUP(?)
@@ -571,6 +583,52 @@ SendArp Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
+;       Name:           CheckProbe
+;
+;       Purpose:        Check if received ARP is from the address that is probed
+;
+;       Parameters:     DS          Protocol
+;                       ES          ARP packet
+;                       BP          Driver
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+CheckProbe      Proc near
+    push fs
+    pushad
+;
+    mov ax,SEG data
+    mov fs,ax
+    mov al,fs:probe_active
+    or al,al
+    jz check_probe_done
+;
+    mov ax,ds
+    cmp ax,fs:probe_protocol
+    jne check_probe_done
+;
+    cmp bp,fs:probe_driver
+    jne check_probe_done
+;
+    mov edi,SIZE arp_data + OFFSET ar_data
+    movzx ecx,es:ar_data.arp_hw_len
+    add edi,ecx
+    mov esi,OFFSET probe_addr
+    movzx ecx,ds:p_logical_addr_len
+    repz cmps byte ptr fs:[esi],es:[edi]
+    jnz check_probe_done
+;
+    mov fs:probe_found,1
+
+check_probe_done:
+    popad
+    pop fs
+    ret
+CheckProbe      Endp
+
+        
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
 ;       Name:           ReceivedArp
 ;
 ;       Purpose:        Received arp request
@@ -634,6 +692,7 @@ receive_arp_update_src:
 receive_arp_check_dest:
     pop fs
     mov bx,bp
+    call CheckProbe
 ;
     mov ax,es:ar_data.arp_op
     xchg al,ah
@@ -2056,28 +2115,30 @@ send_net_driver  Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
-;       Name:           ReqArp
+;       Name:           SendDriverArp
 ;
-;       Purpose:        Send ARP request
+;       Purpose:        Send ARP request on one driver
 ;
-;       Parameters:     BX          protocol
+;       Parameters:     AX          0 = sender is 0 (probe, RFC 5227), otherwise our address
+;                       BX          protocol
 ;                       FS          driver handle
 ;                       DS:ESI      logical destination
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-req_arp_name     DB 'Req Arp',0
-
-req_arp  Proc far
+SendDriverArp    Proc near
     push ds
     push gs
     push ecx
     push esi
     push edi
-    push bp
+    push ebp
+;
+    mov ebp,eax
+    shl ebp,16
 ;
     call fword ptr fs:d_get_link_state
-    jc req_arp_done
+    jc send_driver_arp_done
 ;
     mov bp,ds
     mov gs,bx
@@ -2114,10 +2175,20 @@ req_arp  Proc far
     pop ds
 ;    
     movzx cx,gs:p_logical_addr_len
+    test ebp,0FFFF0000h
+    jnz send_driver_arp_own
+;
+    xor al,al
+    rep stosb
+    jmp send_driver_arp_target
+
+send_driver_arp_own:
     push si
     mov si,OFFSET p_logical_my_addr
     rep movs byte ptr es:[di],gs:[si]
     pop si
+
+send_driver_arp_target:
 ;    
     xor al,al
     movzx cx,ds:addr_len
@@ -2140,15 +2211,127 @@ req_arp  Proc far
     mov esi,OFFSET broadcast_addr
     call fword ptr fs:d_send
 
-req_arp_done:
-    pop bp
+
+send_driver_arp_done:
+    pop ebp
     pop edi
     pop esi
     pop ecx
     pop gs
     pop ds
+    ret
+SendDriverArp    Endp
+
+        
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;       Name:           ReqArp
+;
+;       Purpose:        Send ARP request
+;
+;       Parameters:     BX          protocol
+;                       FS          driver handle
+;                       DS:ESI      logical destination
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+req_arp_name     DB 'Req Arp',0
+
+req_arp  Proc far
+    mov ax,1
+    call SendDriverArp
     retf32
 req_arp  Endp
+
+        
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;       Name:           ProbeNetAddress
+;
+;       Purpose:        Check if a node on the local network has an address. Always
+;                       sends ARP, and doesn't use the ARP cache, since it also
+;                       contains addresses that were taken from IP packets.
+;
+;       Parameters:     BX          protocol
+;                       FS          driver handle
+;                       DS:ESI      logical address
+;
+;       Returns:        NC          Node answers
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+probe_net_address_name     DB 'Probe Net Address',0
+
+probe_net_address  Proc far
+    push ds
+    push es
+    pushad
+;
+    mov ax,SEG data
+    mov es,ax
+    push ds
+    mov ds,ax
+    EnterSection ds:probe_section
+    mov ds,bx
+    movzx ecx,ds:p_logical_addr_len
+    pop ds
+;
+    mov es:probe_found,0
+    mov es:probe_protocol,bx
+    mov es:probe_driver,fs
+    push esi
+    mov edi,OFFSET probe_addr
+    rep movs byte ptr es:[edi],ds:[esi]
+    pop esi
+    mov es:probe_active,1
+;
+    pushad
+    push es
+    call fword ptr fs:d_get_link_state
+    pop es
+    popad
+    jc probe_net_done
+;
+    mov cx,3
+
+probe_net_send:
+    push es
+    push fs
+    pushad
+    xor ax,ax
+    call SendDriverArp
+    popad
+    pop fs
+    pop es
+;
+    mov dx,10
+
+probe_net_wait:
+    mov ax,25
+    WaitMilliSec
+;
+    mov al,es:probe_found
+    or al,al
+    jnz probe_net_done
+;
+    sub dx,1
+    jnz probe_net_wait
+;
+    sub cx,1
+    jnz probe_net_send
+
+probe_net_done:
+    mov ax,es
+    mov ds,ax
+    mov ds:probe_active,0
+    cmp ds:probe_found,1        ; CY if not found, flags are kept below
+    LeaveSection ds:probe_section
+;
+    popad
+    pop es
+    pop ds
+    retf32
+probe_net_address  Endp
         
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
@@ -2485,19 +2668,34 @@ arp_thread_pr:
     call GetEnvString
     jc capture_done
 ;
-    mov di,si
-    mov ax,ds
-    mov es,ax
-    xor cl,cl
-    OpenFile
-    jnc capture_setup
+; The file is opened in another thread, since this must wait for the drive.
+; The name is copied, since the environment can be reallocated.
 ;
-    xor cx,cx
-    CreateFile
-    jc capture_done
+    mov ax,SEG data
+    mov es,ax
+    mov di,OFFSET capture_name
+    mov cx,CAPTURE_NAME_SIZE - 1
 
-capture_setup:    
-    StartNetCapture
+capture_copy_name:
+    lodsb
+    stosb
+    or al,al
+    jz capture_create
+;
+    loop capture_copy_name
+;
+    xor al,al
+    stosb
+
+capture_create:
+    mov ax,cs
+    mov ds,ax
+    mov es,ax
+    mov si,OFFSET capture_boot_pr
+    mov di,OFFSET capture_thread_name
+    mov ax,3
+    mov cx,stack0_size
+    CreateThread
 
 capture_done:
     mov ax,SEG data
@@ -2749,13 +2947,90 @@ hook_net_link_up   Endp
 
 capture_thread_name DB 'Net Capture', 0
 
+;
+; Capture from boot, with file from NET.CAPTURE. Packets are queued until the
+; file can be opened.
+;
+
+capture_boot_pr:
+    mov bx,SEG data
+    mov ds,bx
+    GetThread
+    EnterSection ds:capture_section
+    mov ds:capture_thread,ax
+    LeaveSection ds:capture_section
+;
+; the boot process has no current directory, which is needed for opening files
+;
+    mov es,ax
+    mov es,es:p_proc_sel
+    mov ax,es:pf_cur_dir_sel
+    or ax,ax
+    jnz cbpOpen
+;
+    CreateCurDir
+    mov es:pf_cur_dir_sel,ax
+
+cbpOpen:
+    mov ax,ds
+    mov es,ax
+    mov cx,CAPTURE_OPEN_TRIES
+
+cbpOpenLoop:
+    push cx
+    mov edi,OFFSET capture_name
+    xor cl,cl
+    OpenFile
+    jnc cbpOpened
+;
+    mov edi,OFFSET capture_name
+    xor cx,cx
+    CreateFile
+    jnc cbpOpened
+;
+    mov ax,500
+    WaitMilliSec
+    pop cx
+    loop cbpOpenLoop
+;
+; give up
+;
+    mov ax,flat_sel
+    mov es,ax
+    EnterSection ds:capture_section
+    mov ds:capture_thread,0
+    mov edx,ds:capture_list
+    or edx,edx
+    jz cbpFreed
+
+cbpFreeLoop:
+    mov ebx,es:[edx].cb_next
+    mov ecx,es:[edx].cb_len1
+    add ecx,SIZE capture_block
+    FreeLinear
+    mov edx,ebx
+    cmp edx,ds:capture_list
+    jne cbpFreeLoop
+;
+    mov ds:capture_list,0
+
+cbpFreed:
+    LeaveSection ds:capture_section
+    retf
+
+cbpOpened:
+    pop cx
+    mov ds:capture_handle,bx
+    jmp ctpStart
+
 capture_thread_pr:
     mov bx,SEG data
     mov ds,bx
     GetThread
     mov ds:capture_thread,ax
     LeaveSection ds:capture_section
-;    
+
+ctpStart:
     mov ax,flat_sel
     mov es,ax
     mov eax,24
@@ -2782,7 +3057,7 @@ capture_thread_pr:
     mov ecx,24
     mov edx,edi
     FreeLinear    
-    jmp ctpLoop
+    jmp ctpMore
 
 ctpRewrite:
     xor eax,eax
@@ -2819,6 +3094,7 @@ ctpRewrite:
     mov ecx,24
     mov edx,edi
     FreeLinear         
+    jmp ctpMore             ; packets might already be queued
 
 ctpLoop:
     WaitForSignal
@@ -2939,8 +3215,14 @@ nepQueue:
     mov es:[edx].cb_next,eax    
 
 nepSignal:
+    mov bx,ds:capture_handle
+    or bx,bx
+    jz nepSignaled          ; file is not open yet
+;
     mov bx,ds:capture_thread
     Signal
+
+nepSignaled:
 ;
     popad
     pop es
@@ -3097,6 +3379,8 @@ init    PROC far
     mov ds:capture_thread,0
     mov ds:capture_list,0
     mov ds:net_link_up_hooks,0
+    mov ds:probe_active,0
+    InitSection ds:probe_section
     InitSection ds:arp_section
     InitSection ds:capture_section
 ;
@@ -3249,6 +3533,12 @@ init    PROC far
     mov edi,OFFSET req_arp_name
     xor cl,cl
     mov ax,req_arp_nr
+    RegisterOsGate
+;
+    mov esi,OFFSET probe_net_address
+    mov edi,OFFSET probe_net_address_name
+    xor cl,cl
+    mov ax,probe_net_address_nr
     RegisterOsGate
 ;
     mov esi,OFFSET ether_broadcast

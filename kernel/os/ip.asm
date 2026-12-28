@@ -1795,6 +1795,51 @@ is_ip_in_use  Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
 ;
+;           NAME:           is_ip_local
+;
+;           description:    Check if a node on the local network answers ARP for IP
+;
+;       PARAMETERS:     EAX     Driver
+;                       EDX     IP
+;
+;           RETURNS:        NC      Local
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+    public is_ip_local
+
+is_ip_local    Proc near
+    push ds
+    push fs
+    push eax
+    push ebx
+    push esi
+;    
+    mov fs,eax
+    mov eax,SEG data
+    mov ds,eax
+    mov bx,ds:ip_handle
+;
+    push edx
+    mov eax,ss
+    mov ds,eax
+    mov esi,esp
+;    
+    ProbeNetAddress
+    pop edx
+;
+    pop esi
+    pop ebx
+    pop eax
+    pop fs
+    pop ds
+    ret
+is_ip_local  Endp      
+
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
 ;           NAME:           define_ip
 ;
 ;           description:    Define IP

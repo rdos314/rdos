@@ -3080,6 +3080,14 @@ ReqArp    MACRO
     OsGate req_arp_nr
                         ENDM
 
+; IN  BX        Protocol handle
+; IN  FS        Driver sel
+; IN  DS:ESI    Logical address
+; OUT NC        Node answers ARP on this driver
+ProbeNetAddress    MACRO
+    OsGate probe_net_address_nr
+                        ENDM
+
 ; IN  ECX       SIZE
 ; OUT ES:EDI    DATA BUFFER TO USE
 ; OUT NC        SUCCESS

@@ -98,6 +98,7 @@ data    ENDS
 
     extrn CalcCheckSum:near
     extrn is_ip_in_use:near
+    extrn is_ip_local:near
     extrn define_ip:near
     extrn get_gateway_driver:near
     extrn ping_gateway:near
@@ -2364,6 +2365,32 @@ DhcpIsIpInUse   Proc near
 diuDone:
     ret
 DhcpIsIpInUse   Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;       Name:           DhcpIsIpLocal
+;
+;       Purpose:        Check if a node on the local network has IP, for dhcpcl.c
+;
+;       Parameters:     EAX     Driver selector
+;                       EDX     IP
+;
+;       Returns:        EAX     1 = local, 0 = not
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+    public DhcpIsIpLocal
+
+DhcpIsIpLocal   Proc near
+    call is_ip_local
+    mov eax,0
+    jc dilDone
+;
+    inc eax
+
+dilDone:
+    ret
+DhcpIsIpLocal   Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;

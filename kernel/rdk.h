@@ -910,6 +910,7 @@
 #define osgate_add_thread_state 870
 #define osgate_notify_create_thread 871
 #define osgate_notify_terminate_thread 872
+#define osgate_probe_net_address 873
 
 
 
@@ -1825,4 +1826,5 @@
 #define OsGate_add_thread_state 0x3E 0x67 0x9a 102 3 0 0 2 0
 #define OsGate_notify_create_thread 0x3E 0x67 0x9a 103 3 0 0 2 0
 #define OsGate_notify_terminate_thread 0x3E 0x67 0x9a 104 3 0 0 2 0
+#define OsGate_probe_net_address 0x3E 0x67 0x9a 105 3 0 0 2 0
 

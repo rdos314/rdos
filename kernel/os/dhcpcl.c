@@ -34,7 +34,16 @@
 #
 # The client suggests an IP address (option 50) in DHCPDISCOVER. This is
 # initially the configured IP, and then the last address we got, so the
-# server can give us the same address again.
+# server can give us the same address again. It is only suggested when
+# the gateway we have for it answers ARP, since it is otherwise for
+# another network. It is also left out in every second DHCPDISCOVER if
+# there are no answers.
+#
+# If we have been moved to another network, the old server might still be
+# reachable and offer the old address, which will not work. Therefore, the
+# offered gateway must answer ARP on the adapter that received the offer.
+# If it doesn't, the offer is ignored. It is only accepted if there are no
+# better offers.
 #
 # All timing and all state changes are done in the DHCP thread. The
 # receive callback only validates replies, and copies those that the
@@ -76,6 +85,8 @@
 #define REBOOT_DELAY        2
 #define RENEW_DELAY         60          /* min time between renewals (4.4.5) */
 #define DECLINE_DELAY       10          /* (3.1) */
+#define MAX_REJECT          4           /* unreachable gateways */
+#define REJECT_TRIES        2           /* before accepting any gateway */
 
 #define TICKS_PER_SEC       1193182
 #define SEC(x)              ((long long)(x) * TICKS_PER_SEC)
@@ -86,6 +97,7 @@
 /* options */
 
 #define OPT_PAD             0
+#define OPT_GATEWAY         3
 #define OPT_HOST_NAME       12
 #define OPT_REQ_IP          50
 #define OPT_LEASE           51
@@ -135,6 +147,7 @@
 
 #define UserGate_get_thread     0x3e 0x67 0x9a 30 0 0 0 3 0
 #define UserGate_get_ip_address 0x3e 0x67 0x9a 100 0 0 0 3 0
+#define UserGate_get_gateway    0x3e 0x67 0x9a 88 1 0 0 3 0
 
 struct TDhcpHeader
 {
@@ -183,6 +196,11 @@ extern volatile char dhcp_ip_lost;
 
 extern int DhcpIsIpInUse(long ip);
 #pragma aux DhcpIsIpInUse "*" parm [edx] value [eax] modify [eax]
+
+/* dhcp.asm: returns TRUE if a node on the local network has this IP */
+
+extern int DhcpIsIpLocal(long ip, int driver);
+#pragma aux DhcpIsIpLocal "*" parm [edx] [eax] value [eax] modify [eax]
 
 /* ip.asm */
 
@@ -241,6 +259,11 @@ extern long GetIpAddress(void);
     UserGate_get_ip_address \
     __value [__edx]
 
+extern long GetGateway(void);
+#pragma aux GetGateway = \
+    UserGate_get_gateway \
+    __value [__edx]
+
 extern unsigned short GetThread(void);
 #pragma aux GetThread = \
     UserGate_get_thread \
@@ -274,6 +297,14 @@ static long Xid;
 static unsigned short Secs;             /* network byte order */
 
 static long WantedIp;                   /* address to suggest */
+static int Suggest;                     /* add WantedIp to DHCPDISCOVER */
+static long ProbeIp;                    /* DhcpSendToDriver checks if this is local instead of sending */
+static int ProbeFound;
+
+static int RejectCount;                 /* unreachable gateways, protected by Section */
+static long RejectArr[MAX_REJECT];
+static int AcceptAny;                   /* accept unreachable gateways */
+
 static long OfferIp;
 static long OfferServer;
 static int OfferDriver;
@@ -623,7 +654,7 @@ static int BuildMsg(int driver)
         switch (State)
         {
             case STATE_SELECTING:
-                if (WantedIp)
+                if (WantedIp && Suggest)
                     pos = PutLongOption(pos, OPT_REQ_IP, WantedIp);
                 break;
 
@@ -708,6 +739,13 @@ void __far DhcpSendToDriver(int driver)
 
     driver &= 0xFFFF;
 
+    if (ProbeIp)
+    {
+        if (!ProbeFound)
+            ProbeFound = DhcpIsIpLocal(ProbeIp, driver);
+        return;
+    }
+
     if (OutDriver && OutDriver != driver)
         return;
 
@@ -742,6 +780,27 @@ static int Broadcast(int type, int driver)
     OutCount = 0;
     DhcpBroadcast();
     return OutCount;
+}
+
+/*##########################################################################
+#
+#   Name       : IsWantedLocal
+#
+#   Purpose....: Check if our current gateway, which WantedIp belongs to, is
+#                on a network that we are connected to
+#
+##########################################################################*/
+static int IsWantedLocal()
+{
+    ProbeFound = 0;
+    ProbeIp = GetGateway();
+
+    if (ProbeIp == 0)
+        return 1;
+
+    DhcpBroadcast();
+    ProbeIp = 0;
+    return ProbeFound;
 }
 
 /*##########################################################################
@@ -784,6 +843,55 @@ static void SetState(int state)
 
 /*##########################################################################
 #
+#   Name       : ClearRejected
+#
+#   Purpose....: Forget unreachable gateways. Section must be owned
+#
+##########################################################################*/
+static void ClearRejected()
+{
+    RejectCount = 0;
+    AcceptAny = 0;
+}
+
+/*##########################################################################
+#
+#   Name       : IsRejected
+#
+#   Purpose....: Check if gateway is known to be unreachable
+#
+##########################################################################*/
+static int IsRejected(long gateway)
+{
+    int i;
+
+    for (i = 0; i < RejectCount; i++)
+        if (RejectArr[i] == gateway)
+            return 1;
+
+    return 0;
+}
+
+/*##########################################################################
+#
+#   Name       : IsGatewayLocal
+#
+#   Purpose....: Check if the gateway in Msg is on the network that the
+#                message was received from
+#
+##########################################################################*/
+static int IsGatewayLocal()
+{
+    long gateway = GetLongOption(Msg, MsgSize, OPT_GATEWAY);
+
+    if (gateway == 0)
+        return 1;
+
+    return DhcpIsIpLocal(gateway, MsgDriver);
+}
+
+/*##########################################################################
+#
 #   Name       : WaitEvent
 #
 #   Purpose....: Wait for reply, link up or until time. IP is allowed to
@@ -815,7 +923,10 @@ static int WaitEvent(long long until)
 
         if (LinkUp)
         {
+            /* might be another network */
+
             LinkUp = 0;
+            ClearRejected();
             ev = EV_LINK;
         }
         else if (MsgReady)
@@ -1018,6 +1129,33 @@ static int Request()
 
 /*##########################################################################
 #
+#   Name       : RejectOffer
+#
+#   Purpose....: Ignore offers with the gateway in Msg
+#
+##########################################################################*/
+static void RejectOffer()
+{
+    long gateway = GetLongOption(Msg, MsgSize, OPT_GATEWAY);
+
+    Lock();
+
+    if (RejectCount < MAX_REJECT)
+    {
+        RejectArr[RejectCount] = gateway;
+        RejectCount++;
+    }
+    else
+    {
+        ClearRejected();
+        AcceptAny = 1;
+    }
+
+    Unlock();
+}
+
+/*##########################################################################
+#
 #   Name       : Acquire
 #
 #   Purpose....: Get a new lease. Doesn't return until we have one
@@ -1027,6 +1165,9 @@ static void Acquire()
 {
     long long start = Now();
     int delay = FIRST_DELAY;
+    int tries = 0;
+    int silent = 0;                     /* unanswered DHCPDISCOVER */
+    int local = 0;
     int sent;
 
     /* The address is kept until we get a new one */
@@ -1035,8 +1176,19 @@ static void Acquire()
     dhcp_driver_sel = 0;
     Xid++;
 
+    Lock();
+    ClearRejected();
+    Unlock();
+
     for (;;)
     {
+        /* checked again if there are no offers, since the network might not be ready */
+
+        if (WantedIp && !local && !RejectCount && !AcceptAny)
+            local = IsWantedLocal();
+
+        Suggest = local && (silent & 1) == 0;
+
         SetState(STATE_SELECTING);
         SetSecs(start);
         sent = Broadcast(DHCP_DISCOVER, 0);
@@ -1044,6 +1196,18 @@ static void Acquire()
         switch (WaitEvent(Now() + (sent ? RandomDelay(delay) : SEC(1))))
         {
             case EV_REPLY:
+                silent = 0;
+
+                if (!AcceptAny && !IsGatewayLocal())
+                {
+                    /* keep Xid, since other servers might be slower */
+
+                    RejectOffer();
+                    delay = FIRST_DELAY;
+                    tries = 0;
+                    break;
+                }
+
                 OfferIp = ((const struct TDhcpHeader *)Msg)->YourIp;
                 OfferServer = GetLongOption(Msg, MsgSize, OPT_SERVER);
                 OfferDriver = MsgDriver;
@@ -1057,11 +1221,31 @@ static void Acquire()
                 break;
 
             case EV_LINK:
+                Xid++;
                 delay = FIRST_DELAY;
+                tries = 0;
+                silent = 0;
+                local = 0;
                 break;
 
             default:
-                if (sent && delay < MAX_DELAY)
+                if (sent)
+                    silent++;
+
+                if (RejectCount)
+                {
+                    tries++;
+                    if (tries == REJECT_TRIES)
+                    {
+                        /* no better offers */
+
+                        Lock();
+                        ClearRejected();
+                        AcceptAny = 1;
+                        Unlock();
+                    }
+                }
+                else if (sent && delay < MAX_DELAY)
                     delay *= 2;
                 break;
         }
@@ -1096,6 +1280,11 @@ static int Verify()
         if (WaitEvent(sent + SEC(REBOOT_DELAY)) == EV_REPLY)
         {
             if (GetMsgType(Msg, MsgSize) != DHCP_ACK)
+                return 0;
+
+            /* the old server might still be reachable */
+
+            if (!IsGatewayLocal())
                 return 0;
 
             Bind(sent);
@@ -1275,7 +1464,7 @@ static int IsWanted(const unsigned char *msg, int size)
     switch (State)
     {
         case STATE_SELECTING:
-            return type == DHCP_OFFER && server;
+            return type == DHCP_OFFER && server && !IsRejected(GetLongOption(msg, size, OPT_GATEWAY));
 
         case STATE_REQUESTING:
             if (server && server != OfferServer)
