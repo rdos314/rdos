@@ -87,8 +87,8 @@ ADV_10_HALF     = 20h
 ADV_10_FULL     = 40h
 ADV_100_HALF    = 80h
 ADV_100_FULL    = 100h
-ADV_1000_HALF   = 400h
-ADV_1000_FULL   = 800h
+ADV_1000_HALF   = 100h
+ADV_1000_FULL   = 200h
 
 REG_IDR0 = 0                ; Ethernet hardware address. 
 REG_MAR0 = 8                ; Multicast
@@ -3108,7 +3108,14 @@ mniNoError:
     mov bx,ds:SuperThread
     Signal
 
-mniNotOv:    
+mniNotOv:
+    test ax,IR_LinkChg
+    jz mniNotLink
+;
+    mov bx,ds:SuperThread
+    Signal
+
+mniNotLink:
     test ax,IR_ROK OR IR_SER
     jz mniNotRx
 ;    
@@ -3120,12 +3127,6 @@ mniNotOv:
     jmp mniLoop
 
 mniNotRx:
-    test ax,IR_LinkChg
-    jz mniDone
-;
-    mov bx,ds:SuperThread
-    Signal
-
 mniDone:
     mov ax,di
     mov fs:mem_imr,ax
@@ -3173,7 +3174,14 @@ ioniNotError:
     mov bx,ds:SuperThread
     Signal
 
-ioniNotOv:    
+ioniNotOv:
+    test ax,IR_LinkChg
+    jz ioniNotLink
+;
+    mov bx,ds:SuperThread
+    Signal
+
+ioniNotLink:
     test ax,IR_ROK OR IR_SER
     jz ioniNotRx
 ;    
@@ -3185,12 +3193,6 @@ ioniNotOv:
     jmp ioniLoop
 
 ioniNotRx:
-    test ax,IR_LinkChg
-    jz ioniDone
-;
-    mov bx,ds:SuperThread
-    Signal
-        
 ioniDone:
     mov dx,ds:IoBase
     add dx,REG_IMR
@@ -3254,7 +3256,14 @@ mntLoop:
     mov bx,ds:SuperThread
     Signal
 
-mntNotOv:    
+mntNotOv:
+    test ax,IR_LinkChg
+    jz mntNotLink
+;
+    mov bx,ds:SuperThread
+    Signal
+
+mntNotLink:
     test ax,IR_ROK OR IR_SER
     jz mntNotRx
 ;
@@ -3266,12 +3275,6 @@ mntNotOv:
     jmp mntLoop
 
 mntNotRx:
-    test ax,IR_LinkChg
-    jz mntDone
-;
-    mov bx,ds:SuperThread
-    Signal
-        
 mntDone:
     mov ax,di
     mov fs:mem_imr,ax
@@ -3304,7 +3307,14 @@ iontLoop:
     mov bx,ds:SuperThread
     Signal
 
-iontNotOv:    
+iontNotOv:
+    test ax,IR_LinkChg
+    jz iontNotLink
+;
+    mov bx,ds:SuperThread
+    Signal
+
+iontNotLink:
     test ax,IR_ROK OR IR_SER
     jz iontNotRx
 ;
@@ -3316,12 +3326,6 @@ iontNotOv:
     jmp iontLoop
 
 iontNotRx:
-    test ax,IR_LinkChg
-    jz iontDone
-;
-    mov bx,ds:SuperThread
-    Signal
-        
 iontDone:
     mov dx,ds:IoBase
     add dx,REG_IMR
@@ -4221,7 +4225,7 @@ SetSpeed  Proc near
 ;
     mov dl,9
     call ds:ReadPhyProc
-    and ax,NOT (ADV_1000_HALF OR ADV_1000_FULL)
+    and ax,NOT (ADV_1000_HALF OR ADV_1000_FULL OR 0C00h)    ; also port type & master
     or di,ax
 ;
     mov dx,ds:HwId
@@ -4303,7 +4307,26 @@ ioulPatch:
     cmp ax,37
     je ioul37
 ;
+    cmp ax,46
+    je ioul46
+;
     jmp ioulDone 
+
+;
+; SetSpeed doesn't use gigabit for this chip, but it isn't used if the link is
+; already up at boot
+;
+
+ioul46:
+    mov dx,ds:IoBase
+    add dx,REG_PHYStatus
+    in al,dx
+    test al,PHY_1000
+    jz ioulDone
+;
+    mov ax,ADV_10_HALF OR ADV_10_FULL OR ADV_100_HALF OR ADV_100_FULL
+    call SetSpeed
+    jmp ioulDone
 
 ioul34_38:
     mov dx,ds:IoBase
@@ -4469,7 +4492,24 @@ mulPatch:
     cmp ax,37
     je mul37
 ;
+    cmp ax,46
+    je mul46
+;
     jmp mulDone 
+
+;
+; SetSpeed doesn't use gigabit for this chip, but it isn't used if the link is
+; already up at boot
+;
+
+mul46:
+    mov al,fs:mem_phy_stat
+    test al,PHY_1000
+    jz mulDone
+;
+    mov ax,ADV_10_HALF OR ADV_10_FULL OR ADV_100_HALF OR ADV_100_FULL
+    call SetSpeed
+    jmp mulDone
 
 mul34_38:
     mov al,fs:mem_phy_stat
@@ -4590,7 +4630,11 @@ io_super_thread:
     adc edx,0
     mov ds:PhyTimeout,eax
     mov ds:PhyTimeout+4,edx
-    
+;
+; the link is often up already, and then there is no link change
+;
+    call IoUpdateLink
+
 iostLoop:
     mov dx,ds:IoBase
     add dx,REG_PHYStatus
@@ -4664,7 +4708,11 @@ mem_super_thread:
     mov ds:PhyTimeout,eax
     mov ds:PhyTimeout+4,edx
     mov fs,ds:MemSel
-    
+;
+; the link is often up already, and then there is no link change
+;
+    call MemUpdateLink
+
 mstLoop:
     mov al,fs:mem_phy_stat
     test al,2
