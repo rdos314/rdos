@@ -42,6 +42,9 @@ INCLUDE ..\os\net.inc
 RX_DESCR_COUNT = 256
 TX_DESCR_COUNT = 128
 
+TX_DROP = 0FFFFh            ; instead of descriptor in buffers that are not sent
+TX_MAX_HANGS = 3
+
 OCP_STD_PHY_BASE = 0A400h
 
 ; The EEPROM commands include the alway-set leading bit.
@@ -248,6 +251,7 @@ TxSection           section_typ <>
 EthernetAddress     DB 6 DUP(?)
 EeAdrLen            DB ?
 TimerStarted        DB ?
+TxHangs             DW ?
 
 RxLinearArr         DD RX_DESCR_COUNT DUP(?)
 TxLinearArr         DD TX_DESCR_COUNT DUP(?)
@@ -2893,6 +2897,23 @@ MemFindHardware   Endp
 IoResetHardware    Proc near
     mov ds:Isr,0
 ;
+; the reset clears these
+;
+    mov dx,ds:IoBase
+    add dx,REG_RCR
+    in eax,dx
+    push eax
+;
+    mov dx,ds:IoBase
+    add dx,REG_TCR
+    in eax,dx
+    push eax
+;
+    mov dx,ds:IoBase
+    add dx,REG_CCR
+    in ax,dx
+    push ax
+;
     mov dx,ds:IoBase
     add dx,REG_CR
     in al,dx
@@ -2919,6 +2940,28 @@ iorhResetDone:
     pop cx
 
 iorhDone:    
+    mov dx,ds:IoBase
+    add dx,REG_9346CR
+    mov al,0C0h
+    out dx,al
+;
+    mov dx,ds:IoBase
+    add dx,REG_CCR
+    pop ax
+    out dx,ax
+;
+    mov dx,ds:IoBase
+    add dx,REG_9346CR
+    xor al,al
+    out dx,al
+;
+    mov dx,ds:IoBase
+    add dx,REG_MAR0
+    mov eax,-1
+    out dx,eax
+    add dx,4
+    out dx,eax
+;
     call ResetRxRing
     call ResetTxRing        
 ;
@@ -2960,7 +3003,17 @@ iorhDone:
     in al,dx
     or al,0Ch
     out dx,al
-;    
+;
+    mov dx,ds:IoBase
+    add dx,REG_TCR
+    pop eax
+    out dx,eax
+;
+    mov dx,ds:IoBase
+    add dx,REG_RCR
+    pop eax
+    out dx,eax
+;
     mov dx,ds:IoBase
     add dx,REG_ISR
     in ax,dx
@@ -2993,6 +3046,15 @@ IoResetHardware    Endp
 MemResetHardware    Proc near
     mov ds:Isr,0
 ;
+; the reset clears these
+;
+    mov eax,fs:mem_rcr
+    push eax
+    mov eax,fs:mem_tcr
+    push eax
+    mov ax,fs:mem_ccr
+    push ax
+;
     mov al,fs:mem_cr
     and al,NOT 0Ch
     or al,10h
@@ -3017,6 +3079,17 @@ mrhResetDone:
     pop cx
 
 mrhDone:    
+    mov al,0C0h
+    mov fs:mem_9346cr,al
+    pop ax
+    mov fs:mem_ccr,ax
+    xor al,al
+    mov fs:mem_9346cr,al
+;
+    mov eax,-1
+    mov fs:mem_mar0,eax
+    mov fs:mem_mar1,eax
+;
     call ResetRxRing
     call ResetTxRing        
 ;
@@ -3042,7 +3115,12 @@ mrhDone:
     mov al,fs:mem_cr
     or al,0Ch
     mov fs:mem_cr,al
-;    
+;
+    pop eax
+    mov fs:mem_tcr,eax
+    pop eax
+    mov fs:mem_rcr,eax
+;
     mov ax,fs:mem_isr
     mov fs:mem_isr,ax
     xor ax,ax
@@ -3103,8 +3181,14 @@ mniNoError:
     test ax,IR_RDU OR IR_FOVW
     jz mniNotOv
 ;
-    CrashGate
-    and di,NOT (IR_RDU OR IR_ROK OR IR_FOVW)
+; All buffers are used, so packets are lost until the receive thread has freed
+; some. Preview enables these again when all packets are handled. ROK must not
+; be disabled, since Preview might already have enabled it on another core.
+;
+    and di,NOT (IR_RDU OR IR_FOVW)
+    test ax,IR_FOVW
+    jz mniNotOv
+;
     mov bx,ds:SuperThread
     Signal
 
@@ -3116,7 +3200,7 @@ mniNotOv:
     Signal
 
 mniNotLink:
-    test ax,IR_ROK OR IR_SER
+    test ax,IR_ROK OR IR_SER OR IR_RDU OR IR_FOVW
     jz mniNotRx
 ;    
     mov bx,ds:Handle
@@ -3169,8 +3253,14 @@ ioniNotError:
     test ax,IR_RDU OR IR_FOVW
     jz ioniNotOv
 ;
-    CrashGate
-    and di,NOT (IR_RDU OR IR_ROK OR IR_FOVW)
+; All buffers are used, so packets are lost until the receive thread has freed
+; some. Preview enables these again when all packets are handled. ROK must not
+; be disabled, since Preview might already have enabled it on another core.
+;
+    and di,NOT (IR_RDU OR IR_FOVW)
+    test ax,IR_FOVW
+    jz ioniNotOv
+;
     mov bx,ds:SuperThread
     Signal
 
@@ -3182,7 +3272,7 @@ ioniNotOv:
     Signal
 
 ioniNotLink:
-    test ax,IR_ROK OR IR_SER
+    test ax,IR_ROK OR IR_SER OR IR_RDU OR IR_FOVW
     jz ioniNotRx
 ;    
     mov bx,ds:Handle
@@ -3252,7 +3342,14 @@ mntLoop:
     test ax,IR_RDU OR IR_FOVW
     jz mntNotOv
 ;
-    int 3
+; All buffers are used, so packets are lost until the receive thread has freed
+; some. Preview enables these again when all packets are handled. ROK must not
+; be disabled, since Preview might already have enabled it on another core.
+;
+    and di,NOT (IR_RDU OR IR_FOVW)
+    test ax,IR_FOVW
+    jz mntNotOv
+;
     mov bx,ds:SuperThread
     Signal
 
@@ -3264,7 +3361,7 @@ mntNotOv:
     Signal
 
 mntNotLink:
-    test ax,IR_ROK OR IR_SER
+    test ax,IR_ROK OR IR_SER OR IR_RDU OR IR_FOVW
     jz mntNotRx
 ;
     mov bx,ds:Handle
@@ -3303,7 +3400,14 @@ iontLoop:
     test ax,IR_RDU OR IR_FOVW
     jz iontNotOv
 ;
-    int 3
+; All buffers are used, so packets are lost until the receive thread has freed
+; some. Preview enables these again when all packets are handled. ROK must not
+; be disabled, since Preview might already have enabled it on another core.
+;
+    and di,NOT (IR_RDU OR IR_FOVW)
+    test ax,IR_FOVW
+    jz iontNotOv
+;
     mov bx,ds:SuperThread
     Signal
 
@@ -3315,7 +3419,7 @@ iontNotOv:
     Signal
 
 iontNotLink:
-    test ax,IR_ROK OR IR_SER
+    test ax,IR_ROK OR IR_SER OR IR_RDU OR IR_FOVW
     jz iontNotRx
 ;
     mov bx,ds:Handle
@@ -3403,7 +3507,8 @@ iopreview_no_wrap:
     jnz iopreview_found
 ;
     mov es:[bx].rx_fl_size,1FF8h
-    mov es:[bx].rx_flags,RX_OWN
+    and es:[bx].rx_flags,RX_EOR
+    or es:[bx].rx_flags,RX_OWN
 
 iopreview_next:
     inc si
@@ -3496,7 +3601,8 @@ mpreview_no_wrap:
     jnz mpreview_found
 ;
     mov es:[bx].rx_fl_size,1FF8h
-    mov es:[bx].rx_flags,RX_OWN
+    and es:[bx].rx_flags,RX_EOR
+    or es:[bx].rx_flags,RX_OWN
 
 mpreview_next:
     inc si
@@ -3689,6 +3795,7 @@ mget_poll:
     mov fs,dx
     mov al,40h
     mov fs:mem_tppoll,al
+    mov al,fs:mem_phy_stat
     pop fs
     jmp get_buffer_polled
 
@@ -3697,8 +3804,15 @@ ioget_poll:
     add dx,REG_TPPoll
     mov al,40h
     out dx,al    
+;
+    mov dx,ds:IoBase
+    add dx,REG_PHYStatus
+    in al,dx
 
 get_buffer_polled:
+    test al,2
+    jz get_buffer_drop          ; no link, so don't wait
+;
     mov ax,5
     WaitMilliSec    
 ;
@@ -3706,12 +3820,39 @@ get_buffer_polled:
     cmp bp,1000
     jb get_buffer_retry
 ;
+; link is up, but nothing is sent
+;
+    inc ds:TxHangs
+    cmp ds:TxHangs,TX_MAX_HANGS
+    jb get_buffer_drop
+;
+    mov ds:TxHangs,0
     int 3
-    stc
+
+;
+; Many callers don't check for errors, so return a buffer that is freed by send
+;
+
+get_buffer_drop:
+    push eax
+    movzx eax,cx
+    add eax,14
+    cmp eax,64
+    jae get_buffer_drop_size_ok
+;
+    mov eax,64
+
+get_buffer_drop_size_ok:
+    AllocateSmallGlobalMem
+    pop eax
+    mov edi,14
+    mov word ptr es:[edi-2],TX_DROP
+    clc
     jmp get_buffer_done
 
 get_buffer_take:
     mov ds:TxCurrDescr,ax
+    mov ds:TxHangs,0
     LeaveSection ds:TxSection
 ;
     add cx,14
@@ -3805,6 +3946,9 @@ iosend_do:
     xor edi,edi
     NotifyEthernetPacket
     FreeMem
+;
+    cmp si,TX_DROP
+    je iosQueued
 ;    
     cmp ecx,60
     jae iosPadOk
@@ -3815,7 +3959,8 @@ iosPadOk:
     mov es,ds:TxRingSel
     mov es:[si].tx_size,cx
     or es:[si].tx_flags,TX_OWN
-;
+
+iosQueued:
     xor ax,ax
     mov es,ax
 ;
@@ -3904,6 +4049,9 @@ msend_do:
     xor edi,edi
     NotifyEthernetPacket
     FreeMem
+;
+    cmp si,TX_DROP
+    je msQueued
 ;    
     cmp ecx,60
     jae msPadOk
@@ -3914,7 +4062,8 @@ msPadOk:
     mov es,ds:TxRingSel
     mov es:[si].tx_size,cx
     or es:[si].tx_flags,TX_OWN
-;
+
+msQueued:
     xor ax,ax
     mov es,ax
 ;
@@ -4655,35 +4804,21 @@ iostHandle:
     xor ax,ax
     xchg ax,ds:Isr
 ;
+;
+; Only 8168B (11) needs a reset. The others continue when there are free buffers.
+;
     test ax,IR_FOVW
-    jz iostOvOk
-;
-    mov ax,5000
-    WaitMilliSec
-    int 3
-;
-    push ax
-    EnterSection ds:TxSection
-    call IoResetHardware    
-    LeaveSection ds:TxSection
-    pop ax
-    jmp iostRecOk
-
-iostOvOk:    
-    test ax,IR_RDU
     jz iostRecOk
 ;
-    mov dx,ds:IoBase
-    add dx,REG_ISR
-    mov ax,IR_RDU OR IR_ROK OR IR_FOVW
-    out dx,ax
+    cmp ds:HwId,11
+    jne iostRecOk
 ;
-    mov dx,ds:IoBase
-    add dx,REG_IMR
-    in ax,dx
-    or ax,IR_RDU OR IR_ROK OR IR_FOVW
-    out dx,ax
-    jmp iostOvOk
+    mov ax,20
+    WaitMilliSec
+;
+    EnterSection ds:TxSection
+    call IoResetHardware
+    LeaveSection ds:TxSection
 
 iostRecOk:
     call IoUpdateLink
@@ -4731,31 +4866,21 @@ mstHandle:
     xor ax,ax
     xchg ax,ds:Isr
 ;
+;
+; Only 8168B (11) needs a reset. The others continue when there are free buffers.
+;
     test ax,IR_FOVW
-    jz mstOvOk
-;
-    mov ax,5000
-    WaitMilliSec
-    int 3
-;
-    push ax
-    EnterSection ds:TxSection
-    call MemResetHardware    
-    LeaveSection ds:TxSection
-    pop ax
-    jmp mstRecOk
-
-mstOvOk:    
-    test ax,IR_RDU
     jz mstRecOk
 ;
-    mov ax,IR_RDU OR IR_ROK OR IR_FOVW
-    mov fs:mem_isr,ax
+    cmp ds:HwId,11
+    jne mstRecOk
 ;
-    mov ax,fs:mem_imr
-    or ax,IR_RDU OR IR_ROK OR IR_FOVW
-    mov fs:mem_imr,ax
-    jmp mstOvOk
+    mov ax,20
+    WaitMilliSec
+;
+    EnterSection ds:TxSection
+    call MemResetHardware
+    LeaveSection ds:TxSection
 
 mstRecOk:
     call MemUpdateLink
