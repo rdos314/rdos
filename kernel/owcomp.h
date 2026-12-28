@@ -871,6 +871,32 @@
     "movzx eax,ax"  \
     __value [__eax]
 
+#pragma aux RdosFindPciClass = \
+    CallGate_find_pci_class  \
+    ValidateHandle \
+    __parm [__ebx] [__ah] [__al] \
+    __value [__ebx]
+
+#pragma aux RdosReadPciConfigByte = \
+    CallGate_read_pci_config_byte  \
+    __parm [__ebx] [__ecx] \
+    __value [__al]
+
+#pragma aux RdosReadPciConfigWord = \
+    CallGate_read_pci_config_word  \
+    __parm [__ebx] [__ecx] \
+    __value [__ax]
+
+#pragma aux RdosWritePciConfigWord = \
+    CallGate_write_pci_config_word  \
+    __parm [__ebx] [__ecx] [__ax]
+
+#pragma aux RdosLockPci = \
+    CallGate_lock_pci  \
+    CarryToBool \
+    __parm [__ebx] [__es __edi] \
+    __value [__eax]
+
 #pragma aux RdosWaitMilli = \
     CallGate_wait_milli  \
     __parm [__eax]

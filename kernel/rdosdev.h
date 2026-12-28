@@ -665,6 +665,8 @@ int RdosIsIrqFree(int irq);
 void RdosRequestIrqHandler(int irq, int prio, __rdos_irq_callback *irq_proc);
 void RdosForceLevelIrq(int irq);
 
+long long RdosGetPciBarPhys(int handle, char bar);
+
 void RdosSetupIrqDetect();
 int RdosPollIrqDetect();
 
@@ -714,10 +716,17 @@ void RdosSetDiscParam(  int disc_sel,
                         int bios_sectors_per_cyl,
                         int bios_heads);
 
-void RdosWaitForDiscRequest(int disc_sel);
+void RdosBeginDiscHandler(void);
+void RdosEndDiscHandler(void);
+int RdosInstallStaticDisc(int handle, int read_ahead, int *disc_nr);
+int RdosSetDiscLbaParam(int disc_sel, int bytes_per_sector, long long total_sectors);
+char *RdosGetDiscVendorInfoBuf(int disc_sel);
+
+int RdosWaitForDiscRequest(int disc_sel);
 long RdosGetDiscRequest(int disc_sel);
 long RdosPollDiscRequest(int disc_sel);
 void RdosDiscRequestCompleted(int disc_sel, long disc_handle);
+void RdosDiscRequestRetry(int disc_sel, long disc_handle);
 long RdosNewDiscRequest(int disc_sel, int sector, int unit);
 long RdosLockDiscRequest(int disc_sel, int sector, int unit);
 void RdosModifyDiscRequest(long disc_handle);
@@ -1424,6 +1433,17 @@ int RdosGetSignedHidOutput(int Sel, int Usage);
     OsGate_force_level_irq \
     __parm [__eax]
 
+// returns 0 if the BAR isn't a memory BAR
+
+#pragma aux RdosGetPciBarPhys = \
+    OsGate_get_pci_bar_phys \
+    "jnc short bar_ok" \
+    "xor eax,eax" \
+    "xor edx,edx" \
+    "bar_ok: " \
+    __parm [__ebx] [__al] \
+    __value [__edx __eax]
+
 #pragma aux RdosRequestIrqHandler = \
     "push ds" \
     "push es" \
@@ -1658,12 +1678,56 @@ int RdosGetSignedHidOutput(int Sel, int Usage);
     OsGate_set_disc_param \
     __parm [__ebx] [__ecx] [__eax] [__edx] [__esi] [__edi]
 
+#pragma aux RdosBeginDiscHandler = \
+    OsGate_begin_disc_handler
+
+#pragma aux RdosEndDiscHandler = \
+    OsGate_end_disc_handler
+
+// returns disc selector, 0 if failed
+
+#pragma aux RdosInstallStaticDisc = \
+    OsGate_install_static_disc \
+    ValidateHandle \
+    "movzx eax,al" \
+    "mov es:[edi],eax" \
+    __parm [__ebx] [__ecx] [__es __edi] \
+    __value [__ebx] \
+    __modify [__eax]
+
+// returns sectors per unit
+
+#pragma aux RdosSetDiscLbaParam = \
+    OsGate_set_disc_lba_param \
+    "movzx eax,ax" \
+    __parm [__ebx] [__ecx] [__edx __eax] \
+    __value [__eax] \
+    __modify [__edx]
+
+#pragma aux RdosGetDiscVendorInfoBuf = \
+    "push es" \
+    OsGate_get_disc_vendor_info_buf \
+    "mov dx,es" \
+    "mov eax,edi" \
+    "pop es" \
+    __parm [__ebx] \
+    __value [__dx __eax] \
+    __modify [__edi]
+
+// returns FALSE when the disc is stopped
+
 #pragma aux RdosWaitForDiscRequest = \
     OsGate_wait_for_disc_request \
-    __parm [__ebx]
+    CarryToBool \
+    __parm [__ebx] \
+    __value [__eax]
 
 #pragma aux RdosDiscRequestCompleted = \
     OsGate_disc_request_completed \
+    __parm [__ebx] [__edi]
+
+#pragma aux RdosDiscRequestRetry = \
+    OsGate_disc_request_retry \
     __parm [__ebx] [__edi]
 
 #pragma aux RdosNewDiscRequest = \
@@ -1684,11 +1748,17 @@ int RdosGetSignedHidOutput(int Sel, int Usage);
     OsGate_unlock_disc_request \
     __parm [__edi]
 
+// returns number of requests, 0 if there are none. The gate requires that ES is flat_sel
+
 #pragma aux RdosGetDiscRequestArray = \
-    OsGate_get_disc_request_array \
-    "mov es:[edi],esi" \
+    "push es" \
     "mov esi,0x20" \
-    "mov es:[edi+4],esi" \
+    "mov es,esi" \
+    OsGate_get_disc_request_array \
+    "pop es" \
+    ValidateEcx \
+    "mov es:[edi],esi" \
+    "mov word ptr es:[edi+4],0x20" \
     __parm [__ebx] [__ecx] [__es __edi] \
     __value [__ecx] \
     __modify [__esi]
