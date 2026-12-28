@@ -49,6 +49,9 @@ ENDIF
 RX_DESCR_COUNT = 256
 TX_DESCR_COUNT = 128
 
+TX_DROP = 0FFFFh            ; instead of descriptor in buffers that are not sent
+TX_MAX_HANGS = 3
+
 rx_descr        STRUC
 
 rx_phys         DD ?,?
@@ -118,6 +121,7 @@ TxRingSel    DW ?
 TxRingPhys   DD ?,?
 TxTail       DD ?
 TxAlloc      DD ?
+TxHangs      DD ?
 TxSection    section_typ <>
 
 Handle       DW ?
@@ -326,6 +330,7 @@ CreateTxRing    Proc near
     mov ds:TxRingSel,bx
     mov ds:TxTail,0
     mov ds:TxAlloc,0
+    mov ds:TxHangs,0
 ;
     mov es,bx
     mov ecx,TX_DESCR_COUNT
@@ -712,18 +717,41 @@ GetBuffer Proc near
     push ebp
 ;
     mov es,ds:TxRingSel
-    EnterSection ds:TxSection
-;
-    mov ebx,ds:TxAlloc
-    mov edx,ebx
-    mov esi,ebx
-    shl ebx,4
     xor ebp,ebp
 
 gbRetry:
+    EnterSection ds:TxSection
+    mov esi,ds:TxAlloc
+    mov edx,esi
+    inc edx
+    cmp edx,TX_DESCR_COUNT
+    jne gbCheck
+;
+    xor edx,edx
+
+;
+; The next descriptor must be free too, since the ring is empty when head and
+; tail are the same
+;
+
+gbCheck:
+    mov ebx,esi
+    shl ebx,4
     mov al,es:[ebx].tx_sta
+    mov ebx,edx
+    shl ebx,4
+    and al,es:[ebx].tx_sta
     test al,1
     jnz gbOk
+;
+    LeaveSection ds:TxSection
+;
+    push es
+    mov es,ds:FuncSel
+    mov eax,es:REG_STATUS
+    pop es
+    test al,2
+    jz gbDrop                   ; no link, so don't wait
 ;
     mov ax,5
     WaitMilliSec    
@@ -732,18 +760,36 @@ gbRetry:
     cmp ebp,1000
     jb gbRetry
 ;
+; link is up, but nothing is sent
+;
+    inc ds:TxHangs
+    cmp ds:TxHangs,TX_MAX_HANGS
+    jb gbDrop
+;
+    mov ds:TxHangs,0
     int 3
-    jmp gbRetry
+
+;
+; Many callers don't check for errors, so return a buffer that is freed by send
+;
+
+gbDrop:
+    movzx eax,cx
+    add eax,14
+    cmp eax,64
+    jae gbDropSizeOk
+;
+    mov eax,64
+
+gbDropSizeOk:
+    AllocateSmallGlobalMem
+    mov edi,14
+    mov word ptr es:[edi-2],TX_DROP
+    jmp gbDone
 
 gbOk:
-    inc edx
-    cmp edx,TX_DESCR_COUNT
-    jne gbUpd
-;
-    xor edx,edx
-
-gbUpd:
     mov ds:TxAlloc,edx
+    mov ds:TxHangs,0
     LeaveSection ds:TxSection
 ;
     add ecx,14
@@ -754,7 +800,9 @@ gbUpd:
     mov edi,14
     mov es:[edi-2],si
     sub ecx,14
-;
+
+gbDone:
+    clc
     pop ebp
     pop esi
     pop edx
@@ -821,6 +869,9 @@ Send  Proc near
     NotifyEthernetPacket
     FreeMem
 ;
+    cmp esi,TX_DROP
+    je sDone
+;
     cmp ecx,60
     jae sPadOk
 ;
@@ -829,6 +880,7 @@ Send  Proc near
 sPadOk: 
     mov es,ds:FuncSel
     mov fs,ds:TxRingSel
+    EnterSection ds:TxSection
     shl esi,4
     mov fs:[esi].tx_len,cx
     mov fs:[esi].tx_cso,0
@@ -859,7 +911,9 @@ sUpd:
 sSetTail:
     mov ds:TxTail,esi
     mov es:REG_TDT,esi
-;
+    LeaveSection ds:TxSection
+
+sDone:
     xor eax,eax
     mov es,eax
 ;
