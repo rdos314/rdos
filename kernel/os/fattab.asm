@@ -1440,7 +1440,7 @@ get_free_cluster12_used:
         jc get_free_cluster12_next
 ;       
         popf
-        jmp get_free_cluster12_leave
+        jmp get_free_cluster12_unlock
 
 get_free_cluster12_next:
         popf
@@ -1451,10 +1451,10 @@ get_free_cluster12_next:
         inc edx
         jmp get_free_cluster_lock0
 
-get_free_cluster12_done:
+get_free_cluster12_unlock:
         UnlockSector
 
-get_free_cluster12_leave:
+get_free_cluster12_done:                ; nothing is locked here
         LeaveSection ds:cluster_section
 ;
     mov edx,ebp
@@ -1500,15 +1500,8 @@ get_free_cluster16      PROC near
 
 get_free_cluster16_lock:
         call lock_fat
-        jnc get_free_cluster16_loop
+        jc get_free_cluster16_leave   ; outside of drive, nothing is locked
 
-get_free_cluster16_failed:
-        inc edx
-        add edi,256
-        cmp edi,ds:clusters
-        cmc
-        jc get_free_cluster16_leave
-        
 get_free_cluster16_loop:
         mov cx,es:[esi]
         add si,2
@@ -1580,15 +1573,8 @@ get_free_cluster32      PROC near
 
 get_free_cluster32_lock:
         call lock_fat
-        jnc get_free_cluster32_loop
+        jc get_free_cluster32_leave   ; outside of drive, nothing is locked
 
-get_free_cluster32_failed:
-        inc edx
-        add edi,128
-        cmp edi,ds:clusters
-        cmc
-        jc get_free_cluster32_leave
-        
 get_free_cluster32_loop:
         mov ecx,es:[esi]
         add si,4

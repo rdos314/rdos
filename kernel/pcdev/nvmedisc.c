@@ -35,6 +35,10 @@
 # in memory, so a request is split into several commands when the
 # buffers cannot be described with PRPs.
 #
+# WaitForDiscRequest returns at once as long as there are requests that
+# are not completed, even if all of them are submitted. The disc thread
+# must then wait for a completion, or it would loop and use all CPU time.
+#
 # The file systems cannot handle bad sectors. If a command still fails
 # after the retries, this is signalled with int 3, just like in the ahci
 # and ide drivers, so the disc will be replaced.
@@ -70,6 +74,7 @@
 #define MAX_RETRIES         3
 #define RETRY_DELAY         10          /* ms */
 #define FLUSH_INTERVAL      1000        /* ms */
+#define BUSY_INTERVAL       10          /* ms */
 
 /* disc handle, must be the same as discbuf_handle in drive.inc */
 
@@ -107,8 +112,7 @@ struct TNvmeDisc
     int DiscSel;
     int DiscNr;
     int SectorsPerUnit;
-    unsigned short Thread;
-    volatile int Waiting;               /* thread waits for a free slot */
+    volatile unsigned short Thread;
 
     volatile int WritesStarted;         /* write commands, only changed by disc thread */
     int WritesDone;                     /* the rest is only used by controller thread */
@@ -134,12 +138,12 @@ extern void NvmeStartDiscThread(int disc_sel);
 #
 #   Name       : WaitPoll
 #
-#   Purpose....: Wait for a signal, but at most for the poll interval
+#   Purpose....: Wait for a signal, but at most for some milliseconds
 #
 ##########################################################################*/
-static void WaitPoll(void)
+static void WaitPoll(int ms)
 {
-    long long wait = RdosGetLongSysTime() + (long long)POLL_INTERVAL * TICKS_PER_MS;
+    long long wait = RdosGetLongSysTime() + (long long)ms * TICKS_PER_MS;
 
     RdosWaitForSignalWithTimeout((long)(wait >> 32), (long)wait);
 }
@@ -212,12 +216,12 @@ static void CommandDone(struct TNvmeSlot *slot, int status)
 
     NvmeFreeSlot(slot);
 
-    /* slots are shared by all discs of the controller */
+    /* disc threads wait for completions, and slots are shared by all discs */
 
     for (i = 0; i < nvme->NsCount; i++)
     {
         disc = (struct TNvmeDisc *)nvme->Ns[i].Owner;
-        if (disc && disc->Waiting)
+        if (disc && disc->Thread)
             RdosSignal(disc->Thread);
     }
 }
@@ -277,14 +281,10 @@ static struct TNvmeSlot *WaitForSlot(struct TNvmeDisc *disc)
     struct TNvmeSlot *slot;
 
     slot = NvmeAllocateSlot(disc->Nvme);
-    if (!slot)
+    while (!slot)
     {
-        disc->Waiting = TRUE;
-
-        while ((slot = NvmeAllocateSlot(disc->Nvme)) == 0)
-            WaitPoll();
-
-        disc->Waiting = FALSE;
+        WaitPoll(BUSY_INTERVAL);
+        slot = NvmeAllocateSlot(disc->Nvme);
     }
 
     slot->Owner = disc;
@@ -378,11 +378,12 @@ static void TransferSectors(struct TNvmeDisc *disc, int count, int opcode)
 #
 #   Name       : HandleRequests
 #
-#   Purpose....: Submit all queued requests
+#   Purpose....: Submit all queued requests. Returns FALSE if there were none
 #
 ##########################################################################*/
-static void HandleRequests(struct TNvmeDisc *disc)
+static int HandleRequests(struct TNvmeDisc *disc)
 {
+    int found = FALSE;
     long *arr;
     int count;
     int state;
@@ -390,6 +391,8 @@ static void HandleRequests(struct TNvmeDisc *disc)
 
     while ((count = RdosGetDiscRequestArray(disc->DiscSel, NVME_MAX_SECTORS, &arr)) != 0)
     {
+        found = TRUE;
+
         /* the array belongs to the cache, and might change when requests complete */
 
         for (i = 0; i < count; i++)
@@ -412,6 +415,7 @@ static void HandleRequests(struct TNvmeDisc *disc)
                 Complete(disc, disc->Handle[i], FALSE);
         }
     }
+    return found;
 }
 
 /*##########################################################################
@@ -429,7 +433,12 @@ void NvmeDiscThread(int sel)
     disc->Thread = (unsigned short)RdosGetThreadHandle();
 
     while (RdosWaitForDiscRequest(disc->DiscSel))
-        HandleRequests(disc);
+    {
+        /* new requests don't signal the thread here, so the time must be short */
+
+        if (!HandleRequests(disc))
+            WaitPoll(BUSY_INTERVAL);
+    }
 }
 
 /*##########################################################################
@@ -511,7 +520,7 @@ void NvmeCtrlThread(int sel)
     while (ok)
     {
         ServiceController(nvme);
-        WaitPoll();
+        WaitPoll(POLL_INTERVAL);
     }
 }
 

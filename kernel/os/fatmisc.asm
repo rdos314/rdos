@@ -148,7 +148,9 @@ get_param1216_shift_loop:
         rcr cl,1        
         jc get_param1216_shift_ok
         inc ch
-        jmp get_param1216_shift_loop
+        test ch,8                       ; not a valid boot sector
+        jz get_param1216_shift_loop
+        mov ch,0
 
 get_param1216_shift_ok:
         mov ds:fat_cluster_shift,ch
@@ -227,7 +229,9 @@ get_param32_shift_loop:
         rcr cl,1        
         jc get_param32_shift_ok
         inc ch
-        jmp get_param32_shift_loop
+        test ch,8                       ; not a valid boot sector
+        jz get_param32_shift_loop
+        mov ch,0
 
 get_param32_shift_ok:
         mov ds:fat_cluster_shift,ch
@@ -267,6 +271,8 @@ get_param32_info_ok:
 ;
         mov al,ds:drive_nr
         LockSector
+        jc get_param32_info_none
+;
         mov eax,es:[esi].fi_ext_sign
         cmp eax,41615252h  ; AaRR
         jne get_param32_info_fail
@@ -286,8 +292,10 @@ get_param32_info_ok:
     jmp get_param32_count_clusters      ; for updating info-sector
 
 get_param32_info_fail:
-    mov ds:info_sector,0
         UnlockSector
+
+get_param32_info_none:
+    mov ds:info_sector,0
         
 get_param32_count_clusters:    
     mov al,ds:drive_nr
