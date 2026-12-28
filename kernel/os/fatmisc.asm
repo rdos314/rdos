@@ -534,9 +534,6 @@ format_cluster_ok16:
     dec ecx
     shr ecx,8
     inc ecx
-    mov eax,ecx
-    shr eax,8
-    sub ecx,eax
     mov es:[esi].boot_fat_sectors16,cx
     mov es:[esi].boot_fat_sectors,ecx
 ;
@@ -704,9 +701,6 @@ format_cluster_ok32:
     dec ecx
     shr ecx,7
     inc ecx
-    mov eax,ecx
-    shr eax,7
-    sub ecx,eax
     mov es:[esi].boot_fat_sectors16,0
     mov es:[esi].boot_fat_sectors,ecx
     mov es:[esi].boot_ext_flags,0
@@ -853,6 +847,22 @@ format_root_dir_loop32:
         mov ax,bp
         mov ds:fat_type,fat32
     call get_param32
+;
+; The FAT can have room for more clusters than there are, so write the
+; real number of free clusters. The first is 2, and the root dir uses one.
+;
+    mov ecx,ds:clusters
+    sub ecx,3
+    mov al,ds:drive_nr
+    mov edx,1
+    LockSector
+    jc format_info_done32
+;
+    mov es:[esi].fi_free_clusters,ecx
+    ModifySector
+    UnlockSector
+
+format_info_done32:
 ;
     clc    
     popad
