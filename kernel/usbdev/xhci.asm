@@ -352,9 +352,9 @@ pts01 DB 1
 pts02 DB 0
 pts03 DB 2
 pts04 DB 3
-pts05 DB -1  
-pts06 DB -1  
-pts07 DB -1  
+pts05 DB 3      ; SuperSpeedPlus
+pts06 DB 3
+pts07 DB 3
 pts08 DB -1  
 pts09 DB -1  
 pts0A DB -1  
@@ -1138,6 +1138,16 @@ SetupRootDevice    Proc near
     cmp ch,3
     jae srdSpeedOk
 ;
+    cmp gs:hub_speed,2
+    je srdHubTt
+;
+    mov al,gs:hub_tt_port
+    mov fs:[bx].s_tt_port_nr,al
+    mov al,gs:hub_tt_slot
+    mov fs:[bx].s_tt_slot_id,al
+    jmp srdSpeedOk
+
+srdHubTt:
     mov al,fs:[bx].s_root_hub
     mov fs:[bx].s_tt_port_nr,al
     mov al,gs:usb_hub_id
@@ -1285,6 +1295,28 @@ CreateControl   Proc far
     mov ah,es:usbd_speed
     call SpeedToPsi
 ;
+; SuperSpeedPlus devices on root ports use the speed ID of the port
+;
+    cmp ah,3
+    jne ccPsiOk
+;
+    cmp es:usbd_parent_hub,0
+    jne ccPsiOk
+;
+    push eax
+    movzx edi,es:usbd_port
+    shl edi,4
+    add edi,ds:xhc_port_offset
+    mov ecx,ds:[edi]
+    pop eax
+    shr ecx,10
+    and cl,0Fh
+    cmp cl,4
+    jbe ccPsiOk
+;
+    mov al,cl
+
+ccPsiOk:
     mov fs,es:xd_input_sel
     mov cl,es:usbd_port
     call SetupRootDevice
@@ -1737,6 +1769,14 @@ ConfigDevice   Proc far
 ;
     mov ax,gs:hub_ports
     mov fs:[bx].s_hub_ports,al
+;
+    mov al,fs:[bx].s_tt_slot_id
+    mov gs:hub_tt_slot,al
+    mov al,fs:[bx].s_tt_port_nr
+    mov gs:hub_tt_port,al
+;
+    cmp es:usbd_speed,2
+    jne cdDo
 ;
     mov ax,fs:[bx].s_ttt_int
     or al,3

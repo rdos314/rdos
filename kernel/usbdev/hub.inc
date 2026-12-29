@@ -80,6 +80,14 @@ hub_ports               DW ?
 hub_status_arr          DW MAX_USB_HUB_PORTS DUP(?)
 hub_adr_arr             DB MAX_USB_HUB_PORTS DUP(?)
 
+; TT that is used by low/full speed devices on a full speed hub
+
+hub_tt_slot             DB ?
+hub_tt_port             DB ?
+
+hub_speed               DB ?
+hub_change_buf          DB HUB_BUF_SIZE DUP(?)
+
 hub_control_data        DB 8 DUP (?)
 hub_buf                 DB HUB_BUF_SIZE DUP(?)
 

@@ -74,6 +74,19 @@ C_PORT_RESET        = 20
 PORT_TEST           = 21
 PORT_INDICATOR      = 22
 
+; SuperSpeed hubs
+
+SET_HUB_DEPTH       = 12
+
+C_PORT_LINK_STATE   = 25
+C_PORT_CONFIG_ERROR = 26
+BH_PORT_RESET       = 28
+C_BH_PORT_RESET     = 29
+
+LINK_STATE_MASK       = 1E0h
+LINK_STATE_INACTIVE   = 0C0h
+LINK_STATE_COMPLIANCE = 140h
+
 data    SEGMENT byte public 'DATA'
 
 hub_dead_list    DW ?
@@ -272,6 +285,129 @@ PowerOnPort   Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
 ;
+;       NAME:           IsLinkError
+;
+;       DESCRIPTION:    Check if link needs a warm reset (SuperSpeed)
+;
+;       PARAMETERS:     AX      Port status
+;       
+;       RETURNS:        CY      Link error
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+IsLinkError   Proc near
+    push eax
+    and ax,LINK_STATE_MASK
+    cmp ax,LINK_STATE_INACTIVE
+    je ileError
+;
+    cmp ax,LINK_STATE_COMPLIANCE
+    je ileError
+;
+    clc
+    jmp ileDone
+
+ileError:
+    stc
+
+ileDone:
+    pop eax
+    ret
+IsLinkError   Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;       NAME:           ResetSuperPort
+;
+;       DESCRIPTION:    Reset port on SuperSpeed hub
+;
+;       PARAMETERS:     DS      Function selector
+;                       DX      Port
+;       
+;       RETURNS:        NC      Port enabled
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+ResetSuperPort   Proc near
+    push eax
+    push ecx
+    push esi
+    push edi
+;
+    movzx edi,dx
+    add edi,edi
+    add edi,OFFSET hub_status_arr
+;
+    mov si,PORT_RESET
+    mov ax,ds:[edi]
+    call IsLinkError
+    jnc rspStart
+
+rspWarm:
+    mov si,BH_PORT_RESET
+
+rspStart:
+    mov ax,si
+    call SetPortFeature
+;
+    mov ecx,40
+
+rspLoop:
+    test ds:hub_flags,FLAG_HUB_DISCONNECT
+    jnz rspFail
+;
+    mov ax,25
+    WaitMilliSec
+;
+    call GetPortStatus
+    jc rspNext
+;
+    mov ax,ds:[edi]
+    test al,10h
+    jnz rspNext
+;
+    and al,3
+    cmp al,3
+    je rspEnabled
+
+rspNext:
+    sub ecx,1
+    jnz rspLoop
+;
+    mov ax,ds:[edi]
+    test al,1
+    jz rspFail
+;
+    cmp si,PORT_RESET
+    je rspWarm
+
+rspFail:
+    stc
+    jmp rspDone
+
+rspEnabled:
+    mov ax,50
+    WaitMilliSec
+;
+    mov ax,ds:[edi]
+    and al,3
+    cmp al,3
+    jne rspFail
+;
+    clc
+
+rspDone:
+    pop edi
+    pop esi
+    pop ecx
+    pop eax
+    ret
+ResetSuperPort   Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
 ;       NAME:           ResetPort
 ;
 ;       DESCRIPTION:    Reset port
@@ -296,6 +432,17 @@ ResetPort   Proc far
     jz rpFail
 ;
     movzx dx,dl
+    cmp ds:hub_speed,3
+    jne rpNormal
+;
+    call ResetSuperPort
+    jc rpFail
+;
+    mov al,3
+    clc
+    jmp rpDone
+
+rpNormal:
     mov ax,PORT_RESET
     call SetPortFeature
 ;        
@@ -385,6 +532,11 @@ DisablePort   Proc far
     test ax,1
     jz dpDone
 ;
+; ports on SuperSpeed hubs cannot be disabled this way
+;
+    cmp ds:hub_speed,3
+    je dpDone
+;
     mov ax,PORT_ENABLE
     call ClearPortFeature    
 ;
@@ -423,6 +575,9 @@ DisableDev   Proc far
     mov ax,ds:[edi]
     test ax,1
     jz ddDone
+;
+    cmp ds:hub_speed,3
+    je ddDisable
 ;
     mov ax,PORT_ENABLE
     call ClearPortFeature    
@@ -1160,6 +1315,18 @@ ClearPortChange  Proc near
     pop ax
 
 cpcConnectOk:    
+    test ax,8
+    jz cpcOverCurrentOk
+;
+    push ax
+    mov ax,C_PORT_OVER_CURRENT
+    call ClearPortFeature
+    pop ax
+
+cpcOverCurrentOk:
+    cmp ds:hub_speed,3
+    je cpcSuper
+;
     test ax,2
     jz cpcEnableOk
 ;
@@ -1174,6 +1341,34 @@ cpcEnableOk:
 ;
     push ax
     mov ax,C_PORT_SUSPEND
+    call ClearPortFeature
+    pop ax
+    jmp cpcSuspendOk
+
+cpcSuper:
+    test ax,40h
+    jz cpcLinkOk
+;
+    push ax
+    mov ax,C_PORT_LINK_STATE
+    call ClearPortFeature
+    pop ax
+
+cpcLinkOk:
+    test ax,80h
+    jz cpcConfigOk
+;
+    push ax
+    mov ax,C_PORT_CONFIG_ERROR
+    call ClearPortFeature
+    pop ax
+
+cpcConfigOk:
+    test ax,20h
+    jz cpcSuspendOk
+;
+    push ax
+    mov ax,C_BH_PORT_RESET
     call ClearPortFeature
     pop ax
 
@@ -1193,6 +1388,9 @@ cpcSuspendOk:
     add edi,edi
 ;
     mov bx,ds:[edi].usb_thread_arr
+    or bx,bx
+    jz cpcSigAttachOK
+;
     cmp bx,-1
     je cpcSigAttachOK
 ;
@@ -1269,6 +1467,7 @@ GetPortStatus  Proc near
     mov cx,4
     mov edi,OFFSET hub_buf
     SendUsbDeviceControlMsg
+    mov eax,dword ptr ds:hub_buf
 ;
     LeaveSection ds:hub_section
     pop dx
@@ -1276,7 +1475,6 @@ GetPortStatus  Proc near
 ;    
     movzx edi,dx
     add edi,edi
-    mov eax,dword ptr ds:hub_buf
     mov ds:[edi].hub_status_arr,ax
 ;
     call ClearPortChange
@@ -1308,8 +1506,28 @@ UpdatePort   Proc near
     movzx edi,dx
     add edi,edi
 ;   
-    mov bx,ds 
     mov ax,ds:[edi].hub_status_arr
+    cmp ds:hub_speed,3
+    jne upNotify
+;
+; a link that failed before the device was connected must be restarted
+;
+    cmp ds:[edi].usb_thread_arr,0
+    jne upNotify
+;
+    test al,1
+    jnz upNotify
+;
+    call IsLinkError
+    jnc upNotify
+;
+    push eax
+    mov ax,BH_PORT_RESET
+    call SetPortFeature
+    pop eax
+
+upNotify:
+    mov bx,ds 
     NotifyUsbPortState
 ;
     pop edi
@@ -1472,7 +1690,18 @@ CreateHub  Proc near
     mov al,ds:hub_port
     OpenUsbDevice
     mov ds:hub_device_handle,bx
-;    
+;
+    cmp ds:hub_speed,3
+    jne chDepthOk
+;
+    movzx dx,ds:usb_route_depth
+    mov ah,20h
+    mov al,SET_HUB_DEPTH
+    xor si,si
+    xor cx,cx
+    SendUsbDeviceControlMsg
+
+chDepthOk:
     mov bx,ds:hub_device_handle
     mov dl,ds:hub_intr
     mov cx,8
@@ -1697,7 +1926,6 @@ usb_hub_status:
 ;
     GetThread
     mov ds:hub_status_thread,ax
-    and ds:hub_flags,NOT FLAG_HUB_DISCONNECT
 ;
     call CreateHub
     call InitPorts
@@ -1732,7 +1960,7 @@ tsLoop:
 ;
     mov ebx,ds
     mov es,ebx
-    mov edi,OFFSET hub_buf
+    mov edi,OFFSET hub_change_buf
     mov bx,ds:hub_device_handle
     mov dl,ds:hub_intr
     GetUsbPacketPipe
@@ -1741,36 +1969,44 @@ tsLoop:
     or cx,cx
     jz tsLoop
 ;
-    mov bx,cx
-    mov al,es:[edi]
-    shr al,1
-    xor dx,dx
-
-tsChangeByteLoop:
-    mov ecx,8
-
-tsChangeBitLoop:
-    test al,1
-    jz tsChangeNext
+    movzx ecx,cx
+    shl ecx,3
+    movzx eax,ds:hub_ports
+    inc eax
+    cmp ecx,eax
+    jbe tsCountOk
 ;
+    mov ecx,eax
+
+tsCountOk:
+;
+; bit 0 is for the hub itself
+;
+    test ds:hub_change_buf,1
+    jz tsHubOk
+;
+    call ClearHubChange
+
+tsHubOk:
+    mov eax,1
+
+tsChangeLoop:
+    cmp eax,ecx
+    jae tsNext
+;
+    bt dword ptr ds:hub_change_buf,eax
+    jnc tsChangeNext
+;
+    mov edx,eax
+    dec dx
     call GetPortStatus
 ;
-    push ebx
     mov bx,ds:hub_port_thread
     Signal
-    pop ebx
 
 tsChangeNext:
-    shr al,1
-    inc dx
-    loop tsChangeBitLoop
-;
-    sub bx,1
-    jz tsNext
-;
-    inc edi
-    mov al,es:[edi]
-    jmp tsChangeByteLoop
+    inc eax
+    jmp tsChangeLoop
 
 tsNext:
     jmp tsLoop
@@ -2016,6 +2252,77 @@ CreateStatusThread      Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
 ;
+;       NAME:           GetHubSpeed
+;
+;       DESCRIPTION:    Get speed of hub that is attached
+;
+;       PARAMETERS:     FS      Parent function selector
+;                       AL      Port
+;       
+;       RETURNS:        CL      Speed
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+GetHubSpeed  Proc near
+    push es
+    push ebx
+;
+    mov cl,2
+    movzx ebx,al
+    add ebx,ebx
+    mov bx,fs:[ebx].usb_dev_arr
+    or bx,bx
+    jz ghsDone
+;
+    mov es,bx
+    mov cl,es:usbd_speed
+
+ghsDone:
+    pop ebx
+    pop es
+    ret
+GetHubSpeed  Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;       NAME:           ClearHubChange
+;
+;       DESCRIPTION:    Clear local power & over current change for hub
+;
+;       PARAMETERS:     DS      Function selector
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+ClearHubChange  Proc near
+    pushad
+;
+    EnterSection ds:hub_section
+    mov bx,ds:hub_device_handle
+    xor si,si
+    xor dx,dx
+    xor cx,cx
+    mov al,CLEAR_FEATURE
+    mov ah,20h
+    SendUsbDeviceControlMsg
+;
+    mov bx,ds:hub_device_handle
+    xor si,si
+    mov dx,1
+    xor cx,cx
+    mov al,CLEAR_FEATURE
+    mov ah,20h
+    SendUsbDeviceControlMsg
+    LeaveSection ds:hub_section
+;
+    popad
+    ret
+ClearHubChange  Endp
+
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
 ;   NAME:           ProcessHubDescr
 ;
 ;   description:    Process Hub descriptor
@@ -2037,12 +2344,25 @@ ProcessHubDescr  Proc near
     GetUsbHubDescriptor
     jc ghdDone
 ;
+    mov ch,29h
+    cmp ds:hub_speed,3
+    jne ghdCheckType
+;
+    mov ch,2Ah
+
+ghdCheckType:
     mov cl,es:[edi].uhd_type
-    cmp cl,29h
+    cmp cl,ch
     stc
     jne ghdDone
 ;
     movzx cx,es:[edi].uhd_ports
+    cmp cx,MAX_USB_HUB_PORTS
+    jbe ghdPortsOk
+;
+    mov cx,MAX_USB_HUB_PORTS
+
+ghdPortsOk:
     mov ds:hub_ports,cx
 ;
     mov cx,es:[edi].uhd_info
@@ -2093,11 +2413,11 @@ usb_attach  Proc far
     GetUsbDevice
     cmp ax,cx
     pop eax
-    jne uaDone
+    jne uaFail
 ;
     mov cl,es:udd_class
     cmp cl,9
-    jne uaDone
+    jne uaFail
 ;
     mov si,es:udd_vendor
     shl esi,16
@@ -2172,6 +2492,26 @@ uaRecreate:
 uaReConfig:
     LeaveSection ds:hub_list_section
 ;
+; wait for the threads from the last time the hub was connected
+;
+    push eax
+    mov ecx,100
+
+uaOldThreadLoop:
+    cmp gs:hub_status_thread,0
+    je uaOldThreadOk
+;
+    mov ax,25
+    WaitMilliSec
+    sub ecx,1
+    jnz uaOldThreadLoop
+
+uaOldThreadOk:
+    pop eax
+;
+    call GetHubSpeed
+    mov gs:hub_speed,cl
+;
     mov cx,gs
     ConfigUsbHub
     jc uaFail
@@ -2179,6 +2519,7 @@ uaReConfig:
     mov gs:hub_controller,bx
     mov gs:hub_port,al
     mov gs:hub_parent_sel,fs
+    and gs:hub_flags,NOT FLAG_HUB_DISCONNECT
 ;
     push ax
     GetThread
@@ -2189,7 +2530,7 @@ uaReConfig:
     mov ds,ebx
 ;
     call CreateStatusThread
-    jmp uaDone
+    jmp uaFail
 
 uaNotDead:
     LeaveSection ds:hub_list_section
@@ -2237,6 +2578,10 @@ uaNotDead:
     mov es:hub_flags,0
     mov es:hub_status_thread,0
     mov es:hub_port_thread,0
+    mov es:hub_tt_slot,0
+    mov es:hub_tt_port,0
+    call GetHubSpeed
+    mov es:hub_speed,cl
     InitSection es:hub_section
 ;
     push ax
@@ -2370,6 +2715,11 @@ udCheckLoop:
 ;
     cmp al,es:hub_port
     jne udCheckNext
+;
+; removed hubs stay in the list
+;
+    test es:hub_flags,FLAG_HUB_DISCONNECT
+    jnz udCheckNext
 ;
     or es:hub_flags,FLAG_HUB_DISCONNECT
 ;

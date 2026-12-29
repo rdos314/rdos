@@ -3105,6 +3105,12 @@ get_hub_descr  Proc near
     mov es:[si].usd_type,0A0h
     mov es:[si].usd_req,GET_DESCR
     mov es:[si].usd_value,2900h
+    cmp es:usbd_speed,3
+    jne ghdTypeOk
+;
+    mov es:[si].usd_value,2A00h
+
+ghdTypeOk:
     mov es:[si].usd_index,0
     mov es:[si].usd_len,cx
     call fword ptr ds:control_msg_proc    
@@ -3495,6 +3501,8 @@ CreateRoute      Proc near
 ;
     inc al
     mov es:usb_root_port,al
+    mov es:usb_route_depth,0
+    mov es:usb_route_str,0
     jmp crrPop
 
 crrAdd:
