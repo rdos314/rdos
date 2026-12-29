@@ -36,7 +36,7 @@
 #include "fatfile.h"
 #include "fatfs.h"
 
-#define MAX_GROW_STEP   0x40000
+#define MAX_GROW_STEP   0x100000
 
 /*##########################################################################
 #

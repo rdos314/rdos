@@ -38,6 +38,14 @@
 #include "fs.h"
 #include "datetime.h"
 
+// The kernel cannot handle a page list for much more than 1 MB in one request
+
+#define MAX_REQ_SIZE        0x100000
+
+// Writers try 10 times to reach their position, so don't split a larger growth
+
+#define MAX_SPLIT_GROW      (8 * MAX_REQ_SIZE)
+
 #define DEBUG   1
 
 static int FileHandle = 0;
@@ -947,6 +955,9 @@ TFileReq *TFile::HandleRead(long long pos, int size)
                 prev++;
                 offset = (int)((curr + FOffsetSector) % FSectorsPerPage);
 
+                if (!offset && FileReq->SectorCount >= MAX_REQ_SIZE / FBytesPerSector)
+                    break;
+
                 if (offset)
                 {
                     if (prev != curr)
@@ -1206,6 +1217,11 @@ TFileReq *TFile::HandleGrowReq(long long req)
 
     req = pages << 12;
 
+    // Grow in steps, so new clusters don't need to be read from disc
+
+    if (req - pos > MAX_REQ_SIZE && req - pos <= MAX_SPLIT_GROW)
+        req = pos + MAX_REQ_SIZE;
+
     sprintf(str, "Grow %d.%lld\r\n", Index, req);
 //    RdosWriteFile(FileHandle, str, strlen(str));
 //    printf(str);
@@ -1242,6 +1258,9 @@ TFileReq *TFile::HandleGrowReq(long long req)
             {
                 prev++;
                 offset = (int)((curr + FOffsetSector) % FSectorsPerPage);
+
+                if (!offset && FileReq->SectorCount >= MAX_REQ_SIZE / FBytesPerSector)
+                    break;
 
                 if (offset)
                 {
