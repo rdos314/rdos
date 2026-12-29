@@ -36,11 +36,14 @@
 
 #define NVME_MAX_NS             8       /* namespaces per controller */
 #define NVME_MAX_SLOTS          32      /* outstanding IO commands */
-#define NVME_MAX_SECTORS        128     /* sectors per IO command */
+#define NVME_MAX_SIZE           0x10000 /* bytes per IO command */
+#define NVME_MAX_SECTORS        128     /* the same in 512 byte sectors */
 #define NVME_MAX_PRP            32      /* PRP list entries per IO command */
 
 #define NVME_SECTOR_SIZE        512
 #define NVME_PAGE_SIZE          0x1000
+
+#define NVME_TICKS_PER_MS       1193
 
 #define NVME_OP_FLUSH           0
 #define NVME_OP_WRITE           1
@@ -101,6 +104,7 @@ struct TNvmeSlot
     long long Lba;
     struct TNvme *Nvme;
     struct TNvmeSlot *Next;
+    struct TNvmeNs *Ns;
     void *Owner;
     int Id;
     int Busy;
@@ -120,10 +124,20 @@ struct TNvmeNs
 {
     unsigned long Nsid;
     long long Sectors;
+    int SectorSize;
     void *Owner;
+
+    /* write cache handling */
+
+    volatile int WritesStarted;         /* changed when submitting */
+    int WritesDone;                     /* the rest is only used by completion thread */
+    int WritesFlushed;
+    int Flushing;
+    long long WriteTime;                /* when the last write was completed */
+    long long FlushTime;
 };
 
-typedef void (TNvmeDone)(struct TNvmeSlot *slot, int status);
+typedef void (TNvmeDone)(struct TNvmeSlot *slot, int ok);
 
 struct TNvme
 {
@@ -135,12 +149,15 @@ struct TNvme
 
     int PciHandle;
     int Sel;
+    int Nr;                             /* controller number, from 1 */
     volatile unsigned long *Reg;
 
     int DoorbellStride;                 /* in bytes */
     int MaxEntries;
     int ReadyTimeout;                   /* in ms */
-    int MaxSectors;                     /* per command */
+    int MaxSize;                        /* bytes per command */
+    int MaxSectorSize;                  /* namespaces with larger sectors are ignored */
+    int FlushDelay;                     /* ms without writes before the cache is flushed */
     int WriteCache;                     /* has a volatile write cache */
     int Failed;
     int Resetting;                      /* commands are submitted after the reset */
@@ -165,18 +182,29 @@ struct TNvme
     struct TKernelSection Section;      /* protects free list & IO submission queue */
 };
 
-/* All of these, except NvmeAllocateSlot, NvmeAddBuffer, NvmeSubmit and
-   NvmeFreeSlot must be called from the completion thread */
+/* finds next controller. Handle must be 0 the first time. Returns 0 if there are no more */
+
+struct TNvme *NvmeFindController(int *handle);
+
+/* All of these, except NvmeAllocateSlot, NvmeAddBuffer, NvmeAddPhys, NvmeSubmit,
+   NvmeFreeSlot and NvmeWait must be called from the completion thread */
 
 int NvmeStart(struct TNvme *nvme);
 void NvmeStop(struct TNvme *nvme);
 int NvmePoll(struct TNvme *nvme);
+void NvmeFlush(struct TNvme *nvme);
 void NvmeCheck(struct TNvme *nvme);
+void NvmeRun(struct TNvme *nvme);
 
 struct TNvmeSlot *NvmeAllocateSlot(struct TNvme *nvme);
 void NvmeFreeSlot(struct TNvmeSlot *slot);
 int NvmeAddBuffer(struct TNvmeSlot *slot, long linear, int size);
+int NvmeAddPhys(struct TNvmeSlot *slot, long long phys, int size);
 void NvmeSubmit(struct TNvmeSlot *slot, struct TNvmeNs *ns, int opcode);
+
+/* waits for a signal, but at most for some milliseconds */
+
+void NvmeWait(int ms);
 
 /* signals a permanent disc error */
 
@@ -184,6 +212,17 @@ extern void Int3(void);
 #pragma aux Int3 = "int 3"
 
 /* nvme.asm */
+
+extern void InitNvme(void);
+#pragma aux InitNvme "*" modify [eax ebx ecx edx esi edi]
+
+/* the selector is passed in eax, so the thread procedure must use "parm [eax]" */
+
+typedef void (TNvmeThread)(int sel);
+#pragma aux TNvmeThread "*" parm [eax]
+
+extern void NvmeStartThread(TNvmeThread *proc, int sel, const char *name);
+#pragma aux NvmeStartThread "*" parm [ebx] [ecx] [edx eax] modify []
 
 /* returns 0 = failed, 1 = level triggered IRQ, 2 = MSI or MSI-X */
 

@@ -24,8 +24,9 @@
 ;
 ; The author of this program may be contacted at leif@rdos.net
 ; nvme.asm
-; NVMe driver for the legacy file system: init, threads and interrupts.
-; The rest is in nvmehw.c (controller) and nvmedisc.c (disc interface)
+; NVMe init, threads and interrupts. Used by both the legacy driver and the
+; VFS driver. The controller is handled in nvmehw.c, and the disc interface
+; is in nvmedisc.c (legacy) or nvmevfsd.c and nvmevfs.asm (VFS)
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -63,8 +64,6 @@ _TEXT   SEGMENT byte public use32 'CODE'
     assume cs:_TEXT
 
     extrn NvmeInitPci:near
-    extrn NvmeCtrlThread:near
-    extrn NvmeDiscThread:near
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
@@ -195,75 +194,48 @@ NvmeSetupInt  Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
-;       NAME:           Threads
+;       NAME:           nvme_thread
 ;
-;       PARAMETERS:     GS      Selector passed to CreateThread
+;       DESCRIPTION:    Thread startup
+;
+;       PARAMETERS:     EBX     C procedure, parameter in EAX
+;                       GS      Selector to pass to procedure
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-ctrl_thread_name    DB 'NVMe',0
-disc_thread_name    DB 'NVMe Disc',0
-
-ctrl_thread:
+nvme_thread:
     mov eax,SEG data
     mov ds,eax
     mov eax,gs
-    call NvmeCtrlThread
-    TerminateThread
-
-disc_thread:
-    mov eax,SEG data
-    mov ds,eax
-    mov eax,gs
-    call NvmeDiscThread
+    call ebx
     TerminateThread
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
-;       NAME:           NvmeStartCtrlThread / NvmeStartDiscThread
+;       NAME:           NvmeStartThread
 ;
-;       DESCRIPTION:    Start controller or disc thread
+;       DESCRIPTION:    Start a thread
 ;
-;       PARAMETERS:     EBX     Selector to pass to thread
+;       PARAMETERS:     EBX     C procedure, parameter in EAX
+;                       ECX     Selector to pass to procedure
+;                       EDX:EAX Thread name
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-    public NvmeStartCtrlThread
+    public NvmeStartThread
 
-NvmeStartCtrlThread  Proc near
-    push esi
-    push edi
-    mov esi,OFFSET ctrl_thread
-    mov edi,OFFSET ctrl_thread_name
-    call StartNvmeThread
-    pop edi
-    pop esi
-    ret
-NvmeStartCtrlThread  Endp
-
-    public NvmeStartDiscThread
-
-NvmeStartDiscThread  Proc near
-    push esi
-    push edi
-    mov esi,OFFSET disc_thread
-    mov edi,OFFSET disc_thread_name
-    call StartNvmeThread
-    pop edi
-    pop esi
-    ret
-NvmeStartDiscThread  Endp
-
-StartNvmeThread  Proc near
+NvmeStartThread  Proc near
     push ds
     push es
     push gs
     pushad
 ;
-    mov gs,ebx
+    mov gs,ecx
+    mov es,edx
+    mov edi,eax
     mov eax,cs
     mov ds,eax
-    mov es,eax
+    mov esi,OFFSET nvme_thread
     mov ax,2
     mov ecx,stack0_size
     CreateThread
@@ -273,7 +245,7 @@ StartNvmeThread  Proc near
     pop es
     pop ds
     ret
-StartNvmeThread  Endp
+NvmeStartThread  Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;

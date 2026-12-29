@@ -718,6 +718,8 @@ void RdosSetDiscParam(  int disc_sel,
 
 void RdosBeginDiscHandler(void);
 void RdosEndDiscHandler(void);
+void RdosBeginVfsDisc(void);
+void RdosEndVfsDisc(void);
 int RdosInstallStaticDisc(int handle, int read_ahead, int *disc_nr);
 int RdosSetDiscLbaParam(int disc_sel, int bytes_per_sector, long long total_sectors);
 char *RdosGetDiscVendorInfoBuf(int disc_sel);
@@ -1683,6 +1685,12 @@ int RdosGetSignedHidOutput(int Sel, int Usage);
 
 #pragma aux RdosEndDiscHandler = \
     OsGate_end_disc_handler
+
+#pragma aux RdosBeginVfsDisc = \
+    OsGate_begin_vfs_disc
+
+#pragma aux RdosEndVfsDisc = \
+    OsGate_end_vfs_disc
 
 // returns disc selector, 0 if failed
 

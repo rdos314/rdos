@@ -27,10 +27,11 @@
 # nvmehw.c
 # NVMe controller (NVM Express base specification)
 #
-# This module knows nothing about disc handling or file systems. It has
-# one admin queue and one IO queue pair per controller, and a single
-# interrupt vector that is shared by both, so it also works with
-# controllers that only have one vector.
+# This module knows nothing about disc handling or file systems, and is
+# used by both the legacy driver (nvmedisc.c) and the VFS driver
+# (nvmevfsd.c). It has one admin queue and one IO queue pair per
+# controller, and a single interrupt vector that is shared by both, so it
+# also works with controllers that only have one vector.
 #
 # Everything is started by, and all completions are handled in, the
 # completion thread of the controller. The interrupt handler only
@@ -41,6 +42,13 @@
 # the controller is reset and all outstanding IO commands are submitted
 # again. This is safe since the owner keeps the buffers unchanged until
 # the command is completed. If it doesn't help, int 3 is used.
+#
+# The file systems cannot handle bad sectors. If a command still fails
+# after the retries, this is signalled with int 3, just like in the ahci
+# and ide drivers, so the disc will be replaced.
+#
+# If the drive has a volatile write cache, it is flushed when all writes
+# of a namespace are done, and regularly if there always are more writes.
 #
 # The command ID of an IO command is the index of its slot. There are
 # always fewer slots than queue entries, so queues cannot overflow.
@@ -92,6 +100,11 @@
 
 #define FEATURE_QUEUES      7
 
+#define PCI_CLASS_STORAGE   1
+#define PCI_SUBCLASS_NVM    8
+#define PCI_PROT_NVME       2
+#define PCI_REG_PROT        9
+
 #define ADMIN_QUEUE         0
 #define IO_QUEUE            1
 
@@ -102,8 +115,9 @@
 #define POLL_INTERVAL       100
 #define IO_TIMEOUT          10000
 #define MAX_RESETS          3
-
-#define TICKS_PER_MS        1193
+#define MAX_RETRIES         3
+#define RETRY_DELAY         10
+#define FLUSH_INTERVAL      1000
 
 #define PAGE_MEMORY         3
 #define PAGE_REGISTERS      0x13        /* not cached */
@@ -114,6 +128,7 @@
 #define GET32(p, ofs)       (*(unsigned long *)((p) + (ofs)))
 
 static volatile char PageTouch;
+static int ControllerCount = 0;
 
 /*##########################################################################
 #
@@ -342,6 +357,20 @@ static int EnableController(struct TNvme *nvme)
 
 /*##########################################################################
 #
+#   Name       : NvmeWait
+#
+#   Purpose....: Wait for a signal, but at most for some milliseconds
+#
+##########################################################################*/
+void NvmeWait(int ms)
+{
+    long long wait = RdosGetLongSysTime() + (long long)ms * NVME_TICKS_PER_MS;
+
+    RdosWaitForSignalWithTimeout(HIGH32(wait), LOW32(wait));
+}
+
+/*##########################################################################
+#
 #   Name       : AdminCommand
 #
 #   Purpose....: Run an admin command, and wait for it to complete
@@ -353,8 +382,7 @@ static int AdminCommand(struct TNvme *nvme, struct TNvmeCmd *cmd)
 {
     struct TNvmeCompl compl;
     long long now = RdosGetLongSysTime();
-    long long end = now + (long long)ADMIN_TIMEOUT * TICKS_PER_MS;
-    long long wait;
+    long long end = now + (long long)ADMIN_TIMEOUT * NVME_TICKS_PER_MS;
 
     if (nvme->Failed)
         return FALSE;
@@ -383,8 +411,7 @@ static int AdminCommand(struct TNvme *nvme, struct TNvmeCmd *cmd)
             return FALSE;
         }
 
-        wait = now + (long long)POLL_INTERVAL * TICKS_PER_MS;
-        RdosWaitForSignalWithTimeout(HIGH32(wait), LOW32(wait));
+        NvmeWait(POLL_INTERVAL);
     }
 }
 
@@ -436,12 +463,12 @@ static unsigned long IdentifyController(struct TNvme *nvme)
 
     nvme->WriteCache = nvme->Data[525] & 1;
 
-    nvme->MaxSectors = NVME_MAX_SECTORS;
+    nvme->MaxSize = NVME_MAX_SIZE;
     shift = (unsigned char)nvme->Data[77];
 
     if (shift && shift < 8)
-        if (((NVME_PAGE_SIZE / NVME_SECTOR_SIZE) << shift) < NVME_MAX_SECTORS)
-            nvme->MaxSectors = (NVME_PAGE_SIZE / NVME_SECTOR_SIZE) << shift;
+        if (((long)NVME_PAGE_SIZE << shift) < NVME_MAX_SIZE)
+            nvme->MaxSize = (long)NVME_PAGE_SIZE << shift;
 
     return GET32(nvme->Data, 516);
 }
@@ -459,6 +486,7 @@ static void AddNamespace(struct TNvme *nvme, unsigned long nsid)
     unsigned char *data = (unsigned char *)nvme->Data;
     long long sectors;
     unsigned long format;
+    int shift;
     int index;
 
     if (nvme->NsCount == NVME_MAX_NS)
@@ -477,15 +505,17 @@ static void AddNamespace(struct TNvme *nvme, unsigned long nsid)
     if (data[25] >= 16)
         index |= (data[26] & 0x60) >> 1;
 
-    /* only 512 byte sectors without metadata */
+    /* only formats without metadata, and with sectors the driver can handle */
 
     format = GET32(data, 128 + 4 * index);
-    if ((format & 0xFFFF) != 0 || ((format >> 16) & 0xFF) != 9)
+    shift = (format >> 16) & 0xFF;
+    if ((format & 0xFFFF) != 0 || shift < 9 || shift > 12 || (1 << shift) > nvme->MaxSectorSize)
         return;
 
     ns = &nvme->Ns[nvme->NsCount];
     ns->Nsid = nsid;
     ns->Sectors = sectors;
+    ns->SectorSize = 1 << shift;
     ns->Owner = 0;
     nvme->NsCount++;
 }
@@ -592,6 +622,39 @@ static void CreateSlots(struct TNvme *nvme)
 
 /*##########################################################################
 #
+#   Name       : NvmeFindController
+#
+#   Purpose....: Find next controller, lock it and create it
+#
+#   Returns....: 0 if there are no more
+#
+##########################################################################*/
+struct TNvme *NvmeFindController(int *handle)
+{
+    struct TNvme *nvme;
+
+    while ((*handle = RdosFindPciClass(*handle, PCI_CLASS_STORAGE, PCI_SUBCLASS_NVM)) != 0)
+    {
+        if (RdosReadPciConfigByte(*handle, PCI_REG_PROT) != PCI_PROT_NVME)
+            continue;
+
+        if (!RdosLockPci(*handle, "NVMe"))
+            continue;
+
+        nvme = (struct TNvme *)RdosAllocateSmallGlobalMem(sizeof(struct TNvme));
+        memset(nvme, 0, sizeof(struct TNvme));
+        nvme->PciHandle = *handle;
+        nvme->Sel = RdosPointerToSelector(nvme);
+
+        ControllerCount++;
+        nvme->Nr = ControllerCount;
+        return nvme;
+    }
+    return 0;
+}
+
+/*##########################################################################
+#
 #   Name       : NvmeStop
 #
 #   Purpose....: Disable controller, so it no longer accesses memory
@@ -613,7 +676,8 @@ void NvmeStop(struct TNvme *nvme)
 #   Name       : NvmeStart
 #
 #   Purpose....: Start controller and find namespaces. PciHandle, Sel,
-#                Thread and Done must be set, and everything else zero
+#                Thread, Done, MaxSectorSize and FlushDelay must be set,
+#                and everything else zero
 #
 #   Returns....: TRUE if the controller can be used
 #
@@ -692,10 +756,71 @@ int NvmeStart(struct TNvme *nvme)
 
 /*##########################################################################
 #
+#   Name       : SubmitSlot
+#
+#   Purpose....: Submit the command in the slot
+#
+##########################################################################*/
+static void SubmitSlot(struct TNvmeSlot *slot)
+{
+    struct TNvme *nvme = slot->Nvme;
+
+    RdosEnterKernelSection(&nvme->Section);
+
+    slot->Time = RdosGetLongSysTime();
+    slot->Busy = TRUE;
+
+    if (!nvme->Resetting)
+        PutCommand(&nvme->Io, &slot->Cmd);
+
+    RdosLeaveKernelSection(&nvme->Section);
+}
+
+/*##########################################################################
+#
+#   Name       : CommandDone
+#
+#   Purpose....: Handle a completed command. A failed command is submitted
+#                again
+#
+##########################################################################*/
+static void CommandDone(struct TNvmeSlot *slot, int status)
+{
+    struct TNvmeNs *ns = slot->Ns;
+
+    if (status)
+    {
+        if (slot->Retries < MAX_RETRIES)
+        {
+            slot->Retries++;
+            RdosWaitMilli(RETRY_DELAY);
+            SubmitSlot(slot);
+            return;
+        }
+
+        /* disc error, slot->Lba & status has the details */
+
+        Int3();
+    }
+
+    if (slot->Opcode == NVME_OP_WRITE)
+    {
+        ns->WritesDone++;
+        ns->WriteTime = RdosGetLongSysTime();
+    }
+
+    if (slot->Opcode == NVME_OP_FLUSH)
+        ns->Flushing = FALSE;
+
+    slot->Nvme->Done(slot, status == 0);
+}
+
+/*##########################################################################
+#
 #   Name       : NvmePoll
 #
 #   Purpose....: Handle completed IO commands. Done is called for each of
-#                them, and must free the slot or submit it again
+#                them, and must free the slot
 #
 #   Returns....: Number of completed commands
 #
@@ -716,7 +841,7 @@ int NvmePoll(struct TNvme *nvme)
             if (slot->Busy)
             {
                 slot->Busy = FALSE;
-                nvme->Done(slot, (compl.Status >> 17) & NVME_STATUS_MASK);
+                CommandDone(slot, (compl.Status >> 17) & NVME_STATUS_MASK);
                 count++;
             }
         }
@@ -748,6 +873,7 @@ struct TNvmeSlot *NvmeAllocateSlot(struct TNvme *nvme)
     if (slot)
     {
         slot->Next = 0;
+        slot->Ns = 0;
         slot->PrpCount = 0;
         slot->Size = 0;
         slot->UseBounce = FALSE;
@@ -777,9 +903,9 @@ void NvmeFreeSlot(struct TNvmeSlot *slot)
 
 /*##########################################################################
 #
-#   Name       : NvmeAddBuffer
+#   Name       : NvmeAddPhys
 #
-#   Purpose....: Add a buffer to an IO command.
+#   Purpose....: Add a physical buffer to an IO command.
 #
 #                The first PRP can start anywhere in a page (on a dword
 #                boundary), but all the others must start at a page
@@ -787,6 +913,53 @@ void NvmeFreeSlot(struct TNvmeSlot *slot)
 #                of the page. So, a buffer can only be added if it either
 #                continues where the last one ended, or if the last one
 #                ended at a page boundary and this one starts at one.
+#
+#   In params..: phys         Physical address
+#                size         Size in bytes. Must not cross a page boundary
+#
+#   Returns....: FALSE if the buffer must be put in another command. The
+#                command is not changed then
+#
+##########################################################################*/
+int NvmeAddPhys(struct TNvmeSlot *slot, long long phys, int size)
+{
+    int offset = LOW32(phys) & (NVME_PAGE_SIZE - 1);
+
+    if (slot->Size + size > slot->Nvme->MaxSize)
+        return FALSE;
+
+    if (slot->PrpCount == 0)
+    {
+        if (offset & 3)
+            return FALSE;
+
+        slot->Prp1 = phys;
+        slot->PrpCount = 1;
+    }
+    else if (LOW32(slot->PrpEnd) & (NVME_PAGE_SIZE - 1))
+    {
+        if (phys != slot->PrpEnd)
+            return FALSE;
+    }
+    else
+    {
+        if (offset || slot->PrpCount > NVME_MAX_PRP)
+            return FALSE;
+
+        slot->PrpList[slot->PrpCount - 1] = phys;
+        slot->PrpCount++;
+    }
+
+    slot->PrpEnd = phys + size;
+    slot->Size += size;
+    return TRUE;
+}
+
+/*##########################################################################
+#
+#   Name       : NvmeAddBuffer
+#
+#   Purpose....: Add a buffer to an IO command. See NvmeAddPhys
 #
 #   In params..: linear       Linear address. Can cross a page boundary
 #                size         Size in bytes, up to a page
@@ -801,7 +974,7 @@ int NvmeAddBuffer(struct TNvmeSlot *slot, long linear, int size)
     int offset;
     int part;
 
-    if (slot->Size + size > slot->Nvme->MaxSectors * NVME_SECTOR_SIZE)
+    if (slot->Size + size > slot->Nvme->MaxSize)
         return FALSE;
 
     /* leave room for a buffer that crosses a page boundary */
@@ -823,32 +996,11 @@ int NvmeAddBuffer(struct TNvmeSlot *slot, long linear, int size)
         if (part > size)
             part = size;
 
-        if (slot->PrpCount == 0)
-        {
-            if (offset & 3)
-                return FALSE;
-
-            slot->Prp1 = phys;
-            slot->PrpCount = 1;
-        }
-        else if (LOW32(slot->PrpEnd) & (NVME_PAGE_SIZE - 1))
-        {
-            if (phys != slot->PrpEnd)
-                return FALSE;
-        }
-        else
-        {
-            if (offset)
-                return FALSE;
-
-            slot->PrpList[slot->PrpCount - 1] = phys;
-            slot->PrpCount++;
-        }
-
         /* only the first part can fail, since a second part always starts a page */
 
-        slot->PrpEnd = phys + part;
-        slot->Size += part;
+        if (!NvmeAddPhys(slot, phys, part))
+            return FALSE;
+
         linear += part;
         size -= part;
     }
@@ -860,16 +1012,15 @@ int NvmeAddBuffer(struct TNvmeSlot *slot, long linear, int size)
 #   Name       : NvmeSubmit
 #
 #   Purpose....: Submit an IO command. Lba and the buffers must be set,
-#                except for flush, which has neither.
-#                Done can use it to submit a failed command again
+#                except for flush, which has neither
 #
 ##########################################################################*/
 void NvmeSubmit(struct TNvmeSlot *slot, struct TNvmeNs *ns, int opcode)
 {
-    struct TNvme *nvme = slot->Nvme;
     struct TNvmeCmd *cmd = &slot->Cmd;
     long long prp2 = 0;
 
+    slot->Ns = ns;
     slot->Opcode = opcode;
 
     if (slot->PrpCount == 2)
@@ -890,18 +1041,13 @@ void NvmeSubmit(struct TNvmeSlot *slot, struct TNvmeNs *ns, int opcode)
         cmd->Prp2[1] = HIGH32(prp2);
         cmd->Cdw10 = LOW32(slot->Lba);
         cmd->Cdw11 = HIGH32(slot->Lba);
-        cmd->Cdw12 = slot->Size / NVME_SECTOR_SIZE - 1;
+        cmd->Cdw12 = slot->Size / ns->SectorSize - 1;
     }
 
-    RdosEnterKernelSection(&nvme->Section);
+    if (opcode == NVME_OP_WRITE)
+        ns->WritesStarted++;
 
-    slot->Time = RdosGetLongSysTime();
-    slot->Busy = TRUE;
-
-    if (!nvme->Resetting)
-        PutCommand(&nvme->Io, cmd);
-
-    RdosLeaveKernelSection(&nvme->Section);
+    SubmitSlot(slot);
 }
 
 /*##########################################################################
@@ -993,7 +1139,7 @@ void NvmeCheck(struct TNvme *nvme)
 
     RdosEnterKernelSection(&nvme->Section);
 
-    limit = RdosGetLongSysTime() - (long long)IO_TIMEOUT * TICKS_PER_MS;
+    limit = RdosGetLongSysTime() - (long long)IO_TIMEOUT * NVME_TICKS_PER_MS;
 
     for (i = 0; i < nvme->SlotCount; i++)
     {
@@ -1023,4 +1169,66 @@ void NvmeCheck(struct TNvme *nvme)
 
     if (reset)
         ResetController(nvme);
+}
+
+/*##########################################################################
+#
+#   Name       : NvmeFlush
+#
+#   Purpose....: Flush write cache of namespaces that need it. A flush
+#                covers all writes that were completed before it was
+#                submitted
+#
+##########################################################################*/
+void NvmeFlush(struct TNvme *nvme)
+{
+    struct TNvmeNs *ns;
+    struct TNvmeSlot *slot;
+    long long now = RdosGetLongSysTime();
+    int i;
+
+    if (!nvme->WriteCache)
+        return;
+
+    for (i = 0; i < nvme->NsCount; i++)
+    {
+        ns = &nvme->Ns[i];
+
+        if (ns->Flushing || ns->WritesDone == ns->WritesFlushed)
+            continue;
+
+        if (ns->WritesDone != ns->WritesStarted || now - ns->WriteTime < (long long)nvme->FlushDelay * NVME_TICKS_PER_MS)
+            if (now - ns->FlushTime < (long long)FLUSH_INTERVAL * NVME_TICKS_PER_MS)
+                continue;
+
+        /* if there is no slot, it is done after the next completion */
+
+        slot = NvmeAllocateSlot(nvme);
+        if (!slot)
+            return;
+
+        slot->Owner = ns->Owner;
+        ns->Flushing = TRUE;
+        ns->WritesFlushed = ns->WritesDone;
+        ns->FlushTime = now;
+        NvmeSubmit(slot, ns, NVME_OP_FLUSH);
+    }
+}
+
+/*##########################################################################
+#
+#   Name       : NvmeRun
+#
+#   Purpose....: Handle completions, flush and timeouts. Never returns
+#
+##########################################################################*/
+void NvmeRun(struct TNvme *nvme)
+{
+    for (;;)
+    {
+        NvmePoll(nvme);
+        NvmeFlush(nvme);
+        NvmeCheck(nvme);
+        NvmeWait(POLL_INTERVAL);
+    }
 }

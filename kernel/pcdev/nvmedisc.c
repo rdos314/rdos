@@ -39,13 +39,6 @@
 # are not completed, even if all of them are submitted. The disc thread
 # must then wait for a completion, or it would loop and use all CPU time.
 #
-# The file systems cannot handle bad sectors. If a command still fails
-# after the retries, this is signalled with int 3, just like in the ahci
-# and ide drivers, so the disc will be replaced.
-#
-# If the drive has a volatile write cache, it is flushed when all writes
-# of a disc are done, and regularly if there always are more writes.
-#
 # Disc sequences have no special handling. Their sectors are written like
 # all others.
 #
@@ -62,18 +55,7 @@
 #define TRUE    1
 #endif
 
-#define PCI_CLASS_STORAGE   1
-#define PCI_SUBCLASS_NVM    8
-#define PCI_PROT_NVME       2
-#define PCI_REG_PROT        9
-
 #define READ_AHEAD          0x10000
-#define POLL_INTERVAL       100         /* ms */
-#define TICKS_PER_MS        1193
-
-#define MAX_RETRIES         3
-#define RETRY_DELAY         10          /* ms */
-#define FLUSH_INTERVAL      1000        /* ms */
 #define BUSY_INTERVAL       10          /* ms */
 
 /* disc handle, must be the same as discbuf_handle in drive.inc */
@@ -114,39 +96,8 @@ struct TNvmeDisc
     int SectorsPerUnit;
     volatile unsigned short Thread;
 
-    volatile int WritesStarted;         /* write commands, only changed by disc thread */
-    int WritesDone;                     /* the rest is only used by controller thread */
-    int WritesFlushed;
-    int Flushing;
-    long long FlushTime;
-
     long Handle[NVME_MAX_SECTORS];
 };
-
-/* nvme.asm */
-
-extern void InitNvme(void);
-#pragma aux InitNvme "*" modify [eax ebx ecx edx esi edi]
-
-extern void NvmeStartCtrlThread(int nvme_sel);
-#pragma aux NvmeStartCtrlThread "*" parm [ebx] modify []
-
-extern void NvmeStartDiscThread(int disc_sel);
-#pragma aux NvmeStartDiscThread "*" parm [ebx] modify []
-
-/*##########################################################################
-#
-#   Name       : WaitPoll
-#
-#   Purpose....: Wait for a signal, but at most for some milliseconds
-#
-##########################################################################*/
-static void WaitPoll(int ms)
-{
-    long long wait = RdosGetLongSysTime() + (long long)ms * TICKS_PER_MS;
-
-    RdosWaitForSignalWithTimeout((long)(wait >> 32), (long)wait);
-}
 
 /*##########################################################################
 #
@@ -178,41 +129,20 @@ static void Complete(struct TNvmeDisc *disc, long handle, int ok)
 #   Name       : CommandDone
 #
 #   Purpose....: Handle a completed command. Called from NvmePoll in the
-#                controller thread. A failed command is submitted again
+#                controller thread
 #
 ##########################################################################*/
-static void CommandDone(struct TNvmeSlot *slot, int status)
+static void CommandDone(struct TNvmeSlot *slot, int ok)
 {
     struct TNvme *nvme = slot->Nvme;
     struct TNvmeDisc *disc = (struct TNvmeDisc *)slot->Owner;
     int i;
 
-    if (status)
-    {
-        if (slot->Retries < MAX_RETRIES)
-        {
-            slot->Retries++;
-            RdosWaitMilli(RETRY_DELAY);
-            NvmeSubmit(slot, disc->Ns, slot->Opcode);
-            return;
-        }
-
-        /* disc error, slot->Lba & status has the details */
-
-        Int3();
-    }
-
-    if (slot->Opcode == NVME_OP_WRITE)
-        disc->WritesDone++;
-
-    if (slot->Opcode == NVME_OP_FLUSH)
-        disc->Flushing = FALSE;
-
-    if (slot->UseBounce && slot->Opcode == NVME_OP_READ && status == 0)
+    if (slot->UseBounce && slot->Opcode == NVME_OP_READ && ok)
         memcpy(RdosLinearToPointer(GetHandle(slot->Handle[0])->Data), slot->Bounce, NVME_SECTOR_SIZE);
 
     for (i = 0; i < slot->Count; i++)
-        Complete(disc, slot->Handle[i], status == 0);
+        Complete(disc, slot->Handle[i], ok);
 
     NvmeFreeSlot(slot);
 
@@ -223,49 +153,6 @@ static void CommandDone(struct TNvmeSlot *slot, int status)
         disc = (struct TNvmeDisc *)nvme->Ns[i].Owner;
         if (disc && disc->Thread)
             RdosSignal(disc->Thread);
-    }
-}
-
-/*##########################################################################
-#
-#   Name       : FlushDiscs
-#
-#   Purpose....: Flush write cache of discs that need it. A flush covers all
-#                writes that were completed before it was submitted
-#
-##########################################################################*/
-static void FlushDiscs(struct TNvme *nvme)
-{
-    struct TNvmeDisc *disc;
-    struct TNvmeSlot *slot;
-    long long now = RdosGetLongSysTime();
-    int i;
-
-    if (!nvme->WriteCache)
-        return;
-
-    for (i = 0; i < nvme->NsCount; i++)
-    {
-        disc = (struct TNvmeDisc *)nvme->Ns[i].Owner;
-
-        if (!disc || disc->Flushing || disc->WritesDone == disc->WritesFlushed)
-            continue;
-
-        if (disc->WritesDone != disc->WritesStarted)
-            if (now - disc->FlushTime < (long long)FLUSH_INTERVAL * TICKS_PER_MS)
-                continue;
-
-        /* if there is no slot, it is done after the next completion */
-
-        slot = NvmeAllocateSlot(nvme);
-        if (!slot)
-            return;
-
-        slot->Owner = disc;
-        disc->Flushing = TRUE;
-        disc->WritesFlushed = disc->WritesDone;
-        disc->FlushTime = now;
-        NvmeSubmit(slot, disc->Ns, NVME_OP_FLUSH);
     }
 }
 
@@ -283,7 +170,7 @@ static struct TNvmeSlot *WaitForSlot(struct TNvmeDisc *disc)
     slot = NvmeAllocateSlot(disc->Nvme);
     while (!slot)
     {
-        WaitPoll(BUSY_INTERVAL);
+        NvmeWait(BUSY_INTERVAL);
         slot = NvmeAllocateSlot(disc->Nvme);
     }
 
@@ -303,21 +190,6 @@ static long long GetLba(struct TNvmeDisc *disc, long handle)
     struct TDiscHandle *data = GetHandle(handle);
 
     return (long long)data->Unit * disc->SectorsPerUnit + data->Sector;
-}
-
-/*##########################################################################
-#
-#   Name       : SubmitTransfer
-#
-#   Purpose....: Submit a read or write command
-#
-##########################################################################*/
-static void SubmitTransfer(struct TNvmeDisc *disc, struct TNvmeSlot *slot, int opcode)
-{
-    if (opcode == NVME_OP_WRITE)
-        disc->WritesStarted++;
-
-    NvmeSubmit(slot, disc->Ns, opcode);
 }
 
 /*##########################################################################
@@ -345,7 +217,7 @@ static void TransferSectors(struct TNvmeDisc *disc, int count, int opcode)
         if (slot)
             if (slot->UseBounce || lba != slot->Lba + slot->Count || !NvmeAddBuffer(slot, data, NVME_SECTOR_SIZE))
             {
-                SubmitTransfer(disc, slot, opcode);
+                NvmeSubmit(slot, disc->Ns, opcode);
                 slot = 0;
             }
 
@@ -371,7 +243,7 @@ static void TransferSectors(struct TNvmeDisc *disc, int count, int opcode)
     }
 
     if (slot)
-        SubmitTransfer(disc, slot, opcode);
+        NvmeSubmit(slot, disc->Ns, opcode);
 }
 
 /*##########################################################################
@@ -422,7 +294,7 @@ static int HandleRequests(struct TNvmeDisc *disc)
 #
 #   Name       : NvmeDiscThread
 #
-#   Purpose....: Handle requests for a disc. Called from nvme.asm
+#   Purpose....: Handle requests for a disc
 #
 ##########################################################################*/
 #pragma aux NvmeDiscThread "*" parm [eax]
@@ -437,7 +309,7 @@ void NvmeDiscThread(int sel)
         /* new requests don't signal the thread here, so the time must be short */
 
         if (!HandleRequests(disc))
-            WaitPoll(BUSY_INTERVAL);
+            NvmeWait(BUSY_INTERVAL);
     }
 }
 
@@ -469,21 +341,7 @@ static void InstallDisc(struct TNvme *nvme, struct TNvmeNs *ns)
     strcat(vendor, nvme->Model);
 
     ns->Owner = disc;
-    NvmeStartDiscThread(RdosPointerToSelector(disc));
-}
-
-/*##########################################################################
-#
-#   Name       : ServiceController
-#
-#   Purpose....: Handle completions, flush and timeouts
-#
-##########################################################################*/
-static void ServiceController(struct TNvme *nvme)
-{
-    NvmePoll(nvme);
-    FlushDiscs(nvme);
-    NvmeCheck(nvme);
+    NvmeStartThread(NvmeDiscThread, RdosPointerToSelector(disc), "NVMe Disc");
 }
 
 /*##########################################################################
@@ -491,8 +349,7 @@ static void ServiceController(struct TNvme *nvme)
 #   Name       : NvmeCtrlThread
 #
 #   Purpose....: Start controller, install discs and handle completions.
-#                Called from nvme.asm. Returns if the controller cannot
-#                be used
+#                Returns if the controller cannot be used
 #
 ##########################################################################*/
 #pragma aux NvmeCtrlThread "*" parm [eax]
@@ -503,6 +360,7 @@ void NvmeCtrlThread(int sel)
     int i;
 
     nvme->Done = CommandDone;
+    nvme->MaxSectorSize = NVME_SECTOR_SIZE;
     nvme->Thread = (unsigned short)RdosGetThreadHandle();
 
     ok = NvmeStart(nvme);
@@ -517,11 +375,8 @@ void NvmeCtrlThread(int sel)
 
     RdosEndDiscHandler();
 
-    while (ok)
-    {
-        ServiceController(nvme);
-        WaitPoll(POLL_INTERVAL);
-    }
+    if (ok)
+        NvmeRun(nvme);
 }
 
 /*##########################################################################
@@ -537,21 +392,10 @@ void NvmeInitPci(void)
     struct TNvme *nvme;
     int handle = 0;
 
-    while ((handle = RdosFindPciClass(handle, PCI_CLASS_STORAGE, PCI_SUBCLASS_NVM)) != 0)
+    while ((nvme = NvmeFindController(&handle)) != 0)
     {
-        if (RdosReadPciConfigByte(handle, PCI_REG_PROT) != PCI_PROT_NVME)
-            continue;
-
-        if (!RdosLockPci(handle, "NVMe"))
-            continue;
-
-        nvme = (struct TNvme *)RdosAllocateSmallGlobalMem(sizeof(struct TNvme));
-        memset(nvme, 0, sizeof(struct TNvme));
-        nvme->PciHandle = handle;
-        nvme->Sel = RdosPointerToSelector(nvme);
-
         RdosBeginDiscHandler();
-        NvmeStartCtrlThread(nvme->Sel);
+        NvmeStartThread(NvmeCtrlThread, nvme->Sel, "NVMe");
     }
 
     RdosEndDiscHandler();
