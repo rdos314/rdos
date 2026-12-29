@@ -216,9 +216,14 @@ cpStdOk:
 ;
     EnterSection ds:hd_section
     movzx ebx,ds:hd_proc_count
+    cmp ebx,MAX_PROC_COUNT
+    jae cphLeave
+;
     shl ebx,2
     mov ds:[ebx].hd_proc_arr,edx
     inc ds:hd_proc_count
+
+cphLeave:
     LeaveSection ds:hd_section
 ;
     mov ds,es:p_proc_sel
@@ -322,9 +327,14 @@ cphNext2:
 ;
     EnterSection ds:hd_section
     movzx ebx,ds:hd_proc_count
+    cmp ebx,MAX_PROC_COUNT
+    jae clphLeave
+;
     shl ebx,2
     mov ds:[ebx].hd_proc_arr,edx
     inc ds:hd_proc_count
+
+clphLeave:
     LeaveSection ds:hd_section
 ;
     mov ds,es:p_proc_sel
