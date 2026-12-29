@@ -120,7 +120,6 @@ vfs_scan_pos             DD ?,?
 
 vfs_locked_pages         DD ?
 vfs_cached_pages         DD ?
-vfs_max_cached_pages     DD ?
 
 vfs_curr_start_sector    DD ?,?
 vfs_curr_sector_count    DD ?,?

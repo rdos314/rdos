@@ -43,6 +43,10 @@ vc_gs              DW ?
 vfs_cmd      ENDS
 
 
+CACHE_MAX_RESERVE  EQU 40000h       ; max reserve in pages (1 GB)
+CACHE_MIN_PAGES    EQU 100h         ; pages that a disc always can keep
+CACHE_CHECK_TICS   EQU 1193 * 100   ; 100 ms
+
 data    SEGMENT byte public 'DATA'
 
 disc_arr        DW MAX_DISC_COUNT DUP (?)
@@ -51,6 +55,8 @@ disc_wait_thread   DW ?
 pending_count      DW ?
 assign_thread      DW ?
 init_completed     DW ?
+
+cache_reserve      DD ?
 
 data    ENDS
 
@@ -125,10 +131,6 @@ CreateDiscSel  Proc near
     InitSection es:vfs_bitmap_section
     mov es:vfs_zero_page_count,0
     InitSection es:vfs_zero_page_section
-;
-; test only
-;
-    mov es:vfs_max_cached_pages,1500
 ;
     mov eax,ebp
     sub eax,OFFSET disc_arr
@@ -922,6 +924,42 @@ FreeStoppedDisc  Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
 ;
+;       NAME:           IsCacheTooLarge
+;
+;       DESCRIPTION:    Check if cached pages must be freed to keep the memory reserve.
+;                       InvalidateCache must not be called without cached pages.
+;
+;       PARAMETERS:     DS      Disc sel
+;
+;       RETURNS:        CY      Free pages
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+IsCacheTooLarge  Proc near
+    push es
+    push eax
+    push edx
+;
+    cmp ds:vfs_cached_pages,CACHE_MIN_PAGES
+    cmc
+    jnc ictlDone
+;
+    GetFreePhysical
+    shrd eax,edx,12
+    mov dx,SEG data
+    mov es,dx
+    cmp eax,es:cache_reserve
+
+ictlDone:
+    pop edx
+    pop eax
+    pop es
+    ret
+IsCacheTooLarge  Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
 ;       NAME:           HandleDiscMsg
 ;
 ;       DESCRIPTION:    Handle disc msg
@@ -940,24 +978,31 @@ hdLoop:
     test ds:vfs_flags,VFS_FLAG_STOPPED
     jnz hdExit
 ;
-    WaitForSignal
-    test ds:vfs_flags,VFS_FLAG_STOPPED
-    jnz hdExit
+; other users can also take the free memory, so check it regularly
+;
+    GetSystemTime
+    add eax,CACHE_CHECK_TICS
+    adc edx,0
+    WaitForSignalWithTimeout
 
 hdRetry:
-    mov eax,ds:vfs_cached_pages
-    cmp eax,ds:vfs_max_cached_pages
-    jb hdCheckCmd
-;
-    call InvalidateCache
+    mov ecx,64
 
-hdCheckCmd:
+hdFreeLoop:
     test ds:vfs_flags,VFS_FLAG_STOPPED
     jnz hdExit
 ;
-    mov eax,ds:vfs_cached_pages
-    cmp eax,ds:vfs_max_cached_pages
-    jb hdLoop
+    call IsCacheTooLarge
+    jnc hdLoop
+;
+    call InvalidateCache
+    sub ecx,1
+    jnz hdFreeLoop
+;
+; pages can be locked or not written yet, so don't use all CPU time
+;
+    mov ax,1
+    WaitMilliSec
     jmp hdRetry
 
 hdExit:
@@ -1780,6 +1825,20 @@ init_disc    Proc near
     mov es:assign_thread,0
     mov es:pending_count,0
     mov es:init_completed,0
+;
+; the disc cache can use all physical memory, except for 1/8 of what is free now
+;
+    push edx
+    GetFreePhysical
+    shrd eax,edx,15
+    pop edx
+    cmp eax,CACHE_MAX_RESERVE
+    jbe idReserveOk
+;
+    mov eax,CACHE_MAX_RESERVE
+
+idReserveOk:
+    mov es:cache_reserve,eax
 ;
     mov ax,cs
     mov ds,ax

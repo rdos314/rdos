@@ -982,11 +982,15 @@ btbBufDir:
     or es:[esi].vfsp_flags,VFS_PHYS_PRESENT
 ;
     inc ds:vfs_cached_pages
-    mov eax,ds:vfs_cached_pages
-    cmp eax,ds:vfs_max_cached_pages
-    jne btbOk
+    test byte ptr ds:vfs_cached_pages,0FFh
+    jnz btbOk
+;
+; let the disc thread check free memory for every 256 new pages
 ;
     mov bx,ds:vfs_cmd_thread
+    or bx,bx
+    jz btbOk
+;
     Signal
 
 btbOk:
