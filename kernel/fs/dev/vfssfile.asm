@@ -705,10 +705,6 @@ CreateReqSel Proc near
 ;
     shl ecx,1
     rep movs dword ptr es:[edi],ds:[esi]
-;
-    mov ecx,es:vfs_rd_sectors
-    shl ecx,3
-    add edi,ecx
     mov es:vfs_rd_sorted_ptr,edi
 ;
     mov ecx,es:vfs_rd_sectors

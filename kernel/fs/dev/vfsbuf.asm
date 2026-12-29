@@ -2500,6 +2500,40 @@ t11111101 DB 08h
 t11111110 DB 17h
 t11111111 DB 08h
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;       NAME:           SubWriteCount
+;
+;       DESCRIPTION:    Remove written sectors from active count. Must count the same way as
+;                       UpdateWrBitmap, not the size written, since unchanged sectors between
+;                       changed ones are also written.
+;
+;       PARAMETERS:     DS          VFS sel
+;                       BL          Sector mask
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+SubWriteCount    Proc near
+    push eax
+    push ecx
+;
+    movzx eax,bl
+    mov al,byte ptr cs:[eax].CountTab
+    mov cl,ds:vfs_sector_shift
+    shr al,cl
+    movzx eax,al
+    sub ds:vfs_active_count,eax
+    jnc swcDone
+;
+    int 3
+
+swcDone:
+    pop ecx
+    pop eax
+    ret
+SubWriteCount    Endp
+
 GetWriteIo    Proc near
     push eax
     push ebx
@@ -2512,13 +2546,6 @@ GetWriteIo    Proc near
     xor edx,edx
 
 gwiBlockLoop:
-    movzx edi,bl
-    sub ds:vfs_active_count,edi
-    jnc gwiCountOk
-;
-    int 3
-
-gwiCountOk:
     movzx edi,word ptr es:[esi+4]
     mov eax,es:[esi]
     and ax,0F000h
@@ -2569,16 +2596,20 @@ gwiSave:
     test es:[esi].vfsp_flags,VFS_PHYS_VALID
     jz gwiDone
 ;
-    xor bl,bl
-    xchg bl,es:[esi].vfsp_wr_bitmap
+; a block that doesn't start with a changed sector must keep its bitmap, so it's written later
+;
+    mov bl,es:[esi].vfsp_wr_bitmap
     or bl,bl
     jz gwiDone
 ;
     movzx ebx,bl
-    mov bl,byte ptr cs:[ebx].SizeBaseTab
-    mov bh,bl
-    and bh,0F0h
+    test byte ptr cs:[ebx].SizeBaseTab,0F0h
     jnz gwiDone
+;
+    mov es:[esi].vfsp_wr_bitmap,0
+    call SubWriteCount
+    mov bl,byte ptr cs:[ebx].SizeBaseTab
+    xor bh,bh
 ;
     push ecx
     and bl,0Fh
@@ -2809,6 +2840,7 @@ hdWrite:
     or bl,bl
     jz hdWriteDone
 ;
+    call SubWriteCount
     movzx ebx,bl
     mov bl,byte ptr cs:[ebx].SizeBaseTab
     mov bh,bl

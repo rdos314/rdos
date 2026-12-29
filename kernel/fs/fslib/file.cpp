@@ -489,6 +489,11 @@ void TFile::Deref()
 ##########################################################################*/
 void TFile::Close()
 {
+    // GrowDisc can allocate more than what was used, so give back the rest
+
+    if (FParent && Info->DiscSize > Info->CurrSize)
+        SetDiscSize(Info->CurrSize);
+
     FClosing = true;
     FCloseSignal.Signal();
 }
@@ -1035,12 +1040,11 @@ void TFile::HandleUpdateReq(long long pos, int size)
             FileReq = FindReq(start);
             if (FileReq && FileReq->IsEnabled())
             {
-                offset = (int)(FileReq->SectPos - start);
+                offset = (int)(start - FileReq->SectPos);
 
-                if (FileReq->SectorCount >= count)
+                curr = FileReq->SectorCount - offset;
+                if (curr > count)
                     curr = count;
-                else
-                    curr = FileReq->SectorCount;
 
                 if (offset || count != FileReq->SectorCount)
                     sprintf(str, "Update %d.%d offset %ld size %d \r\n", Index, FileReq->Req, offset, curr);

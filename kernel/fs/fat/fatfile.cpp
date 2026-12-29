@@ -36,6 +36,8 @@
 #include "fatfile.h"
 #include "fatfs.h"
 
+#define MAX_GROW_STEP   0x40000
+
 /*##########################################################################
 #
 #   Name       : TFatFile::TFatFile
@@ -377,7 +379,22 @@ bool TFatFile::GrowDisc(long long Size)
 {
     unsigned int CurrClusters;
     unsigned int NewClusters;
+    long long Step;
     bool ok;
+
+    // Double the size, but add at most MAX_GROW_STEP, so a file that is written in small
+    // pieces doesn't need to grow for every write. The unused part is freed at close.
+
+    if (Size > Info->DiscSize)
+    {
+        Step = Info->DiscSize;
+        if (Step > MAX_GROW_STEP)
+            Step = MAX_GROW_STEP;
+
+        Step += Info->DiscSize;
+        if (Size < Step && Step <= 0xFFFFFFFF)
+            Size = Step;
+    }
 
     if (Size > 0xFFFFFFFF)
         ok = false;

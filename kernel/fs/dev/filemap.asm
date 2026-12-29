@@ -1025,8 +1025,10 @@ arRetry:
 ;
     LeaveSection ds:vfsp_io_section
 ;
+    push eax
     mov ax,25
     WaitMilliSec
+    pop eax
     jmp arRetry
 
 arNoServer:
@@ -1659,8 +1661,13 @@ ufAdd:
     jmp ufLeave
 
 ufSend:
+    push ecx
+    mov eax,ds:kf_wr_base
+    mov edx,ds:kf_wr_base+4
+    mov ecx,ds:kf_wr_size
     mov ebx,REQ_UPDATE
     call AddReq
+    pop ecx
 ;
     pop edx
     pop eax
@@ -2119,20 +2126,33 @@ AddDirtyMap  Proc near
     push ecx
     push edx
 ;
-    mov ecx,es:[edi].fmb_size
-    test cx,0FFFh
-    jnz admDone
 ;
-    mov eax,es:[edi].fmb_base
-    test ax,0FFFh
-    jnz admDone
+; the first and last pages can be partial, so only use the part that belongs to the entry
 ;
+    sub edx,ds:pf_flat_base
     sub edx,es:[edi].fmb_base
+    mov ecx,1000h
+    or edx,edx
+    jns admStartOk
+;
+    add ecx,edx
+    xor edx,edx
+
+admStartOk:
+    mov ebx,es:[edi].fmb_size
+    sub ebx,edx
+    jbe admDone
+;
+    cmp ecx,ebx
+    jbe admSizeOk
+;
+    mov ecx,ebx
+
+admSizeOk:
     mov eax,es:[edi].fmb_pos
     add eax,edx
     mov edx,es:[edi].fmb_pos+4
     adc edx,0
-    mov ecx,1000h
 ;
     call SyncFileSize
 ;
@@ -2960,6 +2980,7 @@ ufrSectorLoop:
     call UpdateWrBitmap
     pop edx
 ;
+    movzx eax,ds:vfs_bytes_per_sector
     xor bl,bl
     add ebp,8
 
@@ -3554,20 +3575,32 @@ AddKernelDirtyMap  Proc near
     push ecx
     push edx
 ;
-    mov ecx,es:[edi].fmb_size
-    test cx,0FFFh
-    jnz akdmDone
 ;
-    mov eax,es:[edi].fmb_base
-    test ax,0FFFh
-    jnz akdmDone
+; the first and last pages can be partial, so only use the part that belongs to the entry
 ;
     sub edx,es:[edi].fmb_base
+    mov ecx,1000h
+    or edx,edx
+    jns akdmStartOk
+;
+    add ecx,edx
+    xor edx,edx
+
+akdmStartOk:
+    mov ebx,es:[edi].fmb_size
+    sub ebx,edx
+    jbe akdmDone
+;
+    cmp ecx,ebx
+    jbe akdmSizeOk
+;
+    mov ecx,ebx
+
+akdmSizeOk:
     mov eax,es:[edi].fmb_pos
     add eax,edx
     mov edx,es:[edi].fmb_pos+4
     adc edx,0
-    mov ecx,1000h
     call UpdateFile
 
 akdmDone:
