@@ -31,6 +31,10 @@
 
 VFS_FILE_SIGN            = 'F'
 
+; bits in fi_flags
+
+FI_FLAG_READ_ONLY        = 1
+
 file_info_struc  STRUC
 
 fi_sector_count      DD ?,?

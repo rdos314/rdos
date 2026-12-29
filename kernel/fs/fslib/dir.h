@@ -38,6 +38,10 @@
 
 #define DIR_NOT_FOUND -1
 
+// Entry flag for files on a read-only file system, same as FI_FLAG_READ_ONLY in filemap.inc
+
+#define DIR_FLAG_READ_ONLY 1
+
 struct TDirLink
 {
     int Offset;

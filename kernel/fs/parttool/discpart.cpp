@@ -116,7 +116,10 @@ int TPartition::GetType()
 ##########################################################################*/
 char TPartition::GetDrive()
 {
-    return ServGetVfsPartDrive(Handle);
+    if (Handle)
+        return ServGetVfsPartDrive(Handle);
+    else
+        return 0;
 }
 
 /*##########################################################################
@@ -441,6 +444,9 @@ const char *TDisc::FsTypeToName(int type)
         case PART_TYPE_EFI:
             return "EFI";
 
+        case PART_TYPE_EXT:
+            return "EXT";
+
         default:
             return "UNKNOWN";
     }
@@ -492,7 +498,8 @@ void TDisc::DeletePart(TPartition *Part)
 {
     if (Part)
     {
-        ServStopVfsPartition(Part->Handle);
+        if (Part->Handle)
+            ServStopVfsPartition(Part->Handle);
         delete Part;
     }
 }
@@ -647,7 +654,8 @@ bool TDisc::LoadPart()
             Size = Part->GetSectorCount();
             Type = Part->GetType();
             Part->Handle = ServLoadVfsPartition(Handle, Type, Start, Size);
-            ServStartVfsPartition(Part->Handle);
+            if (Part->Handle)
+                ServStartVfsPartition(Part->Handle);
         }
     }
     return true;

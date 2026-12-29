@@ -297,7 +297,8 @@ CreatePartSel   Endp
 ;                       CS:ESI     Partition name
 ;                       CS:EDI     Server name
 ;
-;       RETURNS:        BX         Part handle
+;       RETURNS:        NC         Server loaded
+;                       BX         Part handle
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -343,9 +344,24 @@ lpsDriveOk:
     mov bh,fs:vfsp_disc_nr
     mov bl,fs:vfsp_part_nr
     LoadServer
+    jc lpsFail
 ;
     mov fs:vfsp_app_sel,bx
+    clc
+    jmp lpsDone
+
+lpsFail:
+    movzx ebx,fs:vfsp_drive_nr
+    shl ebx,1
+    mov ax,SEG data
+    mov ds,ax
+    mov ds:[ebx].drive_arr,0
 ;
+    mov al,fs:vfsp_drive_nr
+    CloseVfsDrive
+    stc
+
+lpsDone:
     pop eax
     pop fs
     pop es
@@ -1093,7 +1109,7 @@ serv_disable_part   Endp
 ;                       EDX:EAX     Start sector
 ;                       EDI:ESI     Sector count
 ;
-;       RETURNS:        EBX         Partition handle
+;       RETURNS:        EBX         Partition handle, 0 if there is no server for it
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -1107,6 +1123,9 @@ fat32_fs    DB 'FAT32', 0
 fat_fs      DB 'FAT', 0
 efi_fs      DB 'EFI', 0
 
+ext_server  DB 'ext', 0
+ext_fs      DB 'EXT', 0
+
 sl_tab:
 slt00   DD 0, 0
 slt01   DD OFFSET fat_server,  OFFSET fat12_fs
@@ -1114,31 +1133,58 @@ slt02   DD OFFSET fat_server,  OFFSET fat16_fs
 slt03   DD OFFSET fat_server,  OFFSET fat32_fs
 slt04   DD OFFSET fat_server,  OFFSET fat_fs
 slt05   DD OFFSET fat_server,  OFFSET efi_fs
+slt06   DD OFFSET ext_server,  OFFSET ext_fs
+
+MAX_PART_TYPE   = 6
 
 serv_load_part    Proc far
     push ds
+    push es
     push fs
     push ecx
     push esi
     push edi
 ;
+    or ecx,ecx
+    jz lpFail
+;
+    cmp ecx,MAX_PART_TYPE
+    ja lpFail
+;
     call HandleToPartFs
-    jc lpDone
+    jc lpFail
 ;
     mov ds,fs:vfsp_disc_sel
-    call CreatePartSel   
+    call CreatePartSel
+    jc lpFail
 ;
     shl ecx,3
     mov edi,cs:[ecx].sl_tab
     mov esi,cs:[ecx].sl_tab+4
     shr ecx,3
+;
+    push ebx
     call LoadPartServer
+    pop esi
+    jnc lpDone
+;
+; the server program isn't in the image, so remove the partition again
+;
+    mov es,esi
+    movzx esi,es:vfsp_part_nr
+    mov ds:[2*esi].vfs_part_arr,0
+    FreeMem
+
+lpFail:
+    xor ebx,ebx
+    stc
 
 lpDone:
     pop edi
     pop esi
     pop ecx
     pop fs
+    pop es
     pop ds
     ret
 serv_load_part   Endp
@@ -1251,6 +1297,7 @@ serv_get_part_drive    Proc far
     push fs
     push ebx
 ;
+    xor eax,eax
     call FindVfsHandle
     jc gpdDone
 ;

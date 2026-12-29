@@ -80,6 +80,7 @@ code    SEGMENT byte public 'CODE'
     assume cs:code
 
     extern OpenUserVfsFile:near
+    extern IsReadOnlyVfsFile:near
     extern OpenKernelVfsFile:near
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -946,12 +947,37 @@ OpenHandleObj     Proc near
     push ds
     push es
     push eax
-;  
+    push ecx
+;
     call OpenUserVfsFile
-    jnc ohInit
+    jnc ohVfs
 ;
     OpenLegacyHandle
     jc ohDone
+    jmp ohInit
+
+ohVfs:
+    call IsReadOnlyVfsFile
+    jnc ohInit
+;
+; Read-only file system. Many programs open for read and write even if they only read, so
+; only fail if the file will be changed for sure.
+;
+    test cx,O_CREAT OR O_TRUNC
+    jnz ohDeny
+;
+    mov al,cl
+    and al,3
+    cmp al,O_WRONLY
+    je ohDeny
+;
+    and cx,NOT (3 OR O_APPEND)
+    jmp ohInit
+
+ohDeny:
+    call fword ptr ds:hui_free_proc
+    stc
+    jmp ohDone
 
 ohInit:
     call AllocateUserHandle
@@ -977,6 +1003,7 @@ ohSizeOk:
     clc
 
 ohDone:
+    pop ecx
     pop eax
     pop es
     pop ds

@@ -945,9 +945,6 @@ TFileReq *TFile::HandleRead(long long pos, int size)
 
         for (sector = 0; sector < FCurrSectors; sector++)
         {
-            if (FCurrStart + sector == FCurrPos)
-                HasPos = true;
-
             curr = GetSector(FCurrStart + sector);
 
             if (sector)
@@ -958,9 +955,11 @@ TFileReq *TFile::HandleRead(long long pos, int size)
                 if (!offset && FileReq->SectorCount >= MAX_REQ_SIZE / FBytesPerSector)
                     break;
 
-                if (offset)
+                // The kernel can only continue in another place at a page boundary
+
+                if (prev != curr)
                 {
-                    if (prev != curr)
+                    if (offset || (prev + FOffsetSector) % FSectorsPerPage)
                     {
                         if (HasPos)
                             break;
@@ -976,6 +975,9 @@ TFileReq *TFile::HandleRead(long long pos, int size)
             }
             prev = curr;
             FileReq->AddSector(curr);
+
+            if (FCurrStart + sector == FCurrPos)
+                HasPos = true;
         }
 
         FCurrSectors = FileReq->SectorCount;
@@ -1249,9 +1251,6 @@ TFileReq *TFile::HandleGrowReq(long long req)
 
         for (sector = 0; sector < FCurrSectors; sector++)
         {
-            if (FCurrStart + sector == FCurrPos)
-                HasPos = true;
-
             curr = GetSector(FCurrStart + sector);
 
             if (sector)
@@ -1262,9 +1261,11 @@ TFileReq *TFile::HandleGrowReq(long long req)
                 if (!offset && FileReq->SectorCount >= MAX_REQ_SIZE / FBytesPerSector)
                     break;
 
-                if (offset)
+                // The kernel can only continue in another place at a page boundary
+
+                if (prev != curr)
                 {
-                    if (prev != curr)
+                    if (offset || (prev + FOffsetSector) % FSectorsPerPage)
                     {
                         if (HasPos)
                             break;
@@ -1280,6 +1281,9 @@ TFileReq *TFile::HandleGrowReq(long long req)
             }
             prev = curr;
             FileReq->AddSector(curr);
+
+            if (FCurrStart + sector == FCurrPos)
+                HasPos = true;
         }
 
         FCurrSectors = FileReq->SectorCount;

@@ -752,8 +752,11 @@ void TFs::LockDirLink(TDir *dir, int index)
     {
         file = OpenFile(dir, index, inode);
 
-        Add(file);
-        dir->SetFileLink(index, file);
+        if (file)
+        {
+            Add(file);
+            dir->SetFileLink(index, file);
+        }
     }
 }
 

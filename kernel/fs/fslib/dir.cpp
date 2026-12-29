@@ -617,6 +617,12 @@ TFile *TDir::LockFileLink(int index)
 
     LockDirLinkObject(this, index, &EntryArr[index]);
     file = (TFile *)EntryArr[index].Link;
+
+    // The file system cannot open the file
+
+    if (!file)
+        UnlockDirLink(index);
+
     return file;
 }
 

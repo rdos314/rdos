@@ -4445,6 +4445,13 @@ delete_vfs_file    Proc near
     call OpenUserVfsFile
     jc dvfFail
 ;
+    call IsReadOnlyVfsFile
+    jnc dvfDelete
+;
+    call fword ptr ds:hui_free_proc
+    jmp dvfFail
+
+dvfDelete:
     call VfsFileToHandle
     jc dvfFail
 ;
@@ -4657,12 +4664,18 @@ DeleteHandleObj  Endp
 GetMapSel    Proc far
     push ds
 ;
+; programs write directly to mapped files, so they must use read for files that cannot be changed
+;
+    call IsReadOnlyVfsFile
+    jc gmapDone
+;
     mov eax,ds:hf_user_handle
 ;
     mov ds,ds:hf_proc_sel
     mov edi,ds:pf_map_linear
     clc
-;
+
+gmapDone:
     pop ds
     ret
 GetMapSel    Endp
@@ -6571,6 +6584,18 @@ WriteKernelObj    Proc far
     push esi
     push ebp
 ;
+    mov fs,ds:hki_file_sel
+    mov ebx,fs:kf_info_linear
+    mov si,flat_sel
+    mov fs,esi
+    test fs:[ebx].fi_flags,FI_FLAG_READ_ONLY
+    jz wkoWrite
+;
+    xor ecx,ecx
+    stc
+    jmp wkoDone
+
+wkoWrite:
     push eax
     push edx
 ;
@@ -6586,7 +6611,8 @@ WriteKernelObj    Proc far
     add eax,ecx
     adc edx,0
     clc
-;
+
+wkoDone:
     pop ebp
     pop esi
     pop ebx
@@ -7202,6 +7228,43 @@ ouvfDone:
     pop es
     ret
 OpenUserVfsFile   Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;           NAME:           IsReadOnlyVfsFile
+;
+;           DESCRIPTION:    Check if file is on a read-only file system
+;
+;           PARAMETERS:     DS          Handle obj
+;
+;           RETURNS:        CY          Read-only
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+    public IsReadOnlyVfsFile
+
+IsReadOnlyVfsFile    Proc near
+    push ds
+    push eax
+    push edi
+;
+    mov ds,ds:hf_file_sel
+    mov edi,ds:kf_info_linear
+    mov ax,flat_sel
+    mov ds,eax
+    test ds:[edi].fi_flags,FI_FLAG_READ_ONLY
+    clc
+    jz irofDone
+;
+    stc
+
+irofDone:
+    pop edi
+    pop eax
+    pop ds
+    ret
+IsReadOnlyVfsFile    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;

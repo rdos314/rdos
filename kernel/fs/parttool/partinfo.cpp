@@ -206,6 +206,10 @@ void TInfoCommand::ShowDisc(TDisc *disc)
                     fstype = "     EFI";
                     break;
 
+                case PART_TYPE_EXT:
+                    fstype = "     EXT";
+                    break;
+
                 default:
                     fstype = "UNKNOWN";
                     break;

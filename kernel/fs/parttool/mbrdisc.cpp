@@ -511,7 +511,7 @@ char TMbrDisc::PartToType(int Type, long long Sectors)
 ##########################################################################*/
 int TMbrDisc::TypeToPart(char Type)
 {
-    switch (Type)
+    switch ((unsigned char)Type)
     {
         case 1:
             return PART_TYPE_FAT12;
@@ -523,6 +523,9 @@ int TMbrDisc::TypeToPart(char Type)
         case 0xB:
         case 0xC:
             return PART_TYPE_FAT32;
+
+        case 0x83:
+            return PART_TYPE_EXT;
     }
     return 0;
 }

@@ -165,15 +165,22 @@ CreateDiscSel   Endp
 
     public FindVfsHandle
 
+; The program ID is saved just after the server is started, so the server might need to wait for
+; it. A server that has exited, because it didn't recognize the partition, is never found.
+
+FIND_HANDLE_RETRIES = 300
+
 FindVfsHandle    Proc near
     push ds
     push es
     push fs
     push eax
+    push edx
     push esi
 ;
     mov ax,SEG data
     mov fs,ax
+    mov edx,FIND_HANDLE_RETRIES
 
 fvhRetry:
     xor esi,esi
@@ -225,6 +232,10 @@ fvhDiscNext:
     inc esi
     loop fvhDiscLoop
 ;
+    sub edx,1
+    stc
+    jz fvhDone
+;
     mov ax,10
     WaitMilliSec
     jmp fvhRetry
@@ -234,8 +245,10 @@ fvhFound:
     inc ax
     mov bh,al
     or ebx,VFS_HANDLE_SIG SHL 24
-;
+
+fvhDone:
     pop esi
+    pop edx
     pop eax
     pop fs
     pop es

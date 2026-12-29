@@ -249,7 +249,7 @@ bool TGptTable::Add(struct TGptPartEntry *entry)
     e = new TGptPartEntry;
     *e = *entry;
 
-    for (i = PartCount - 1; i > pos; i--)
+    for (i = PartCount; i > pos; i--)
         PartArr[i] = PartArr[i - 1];
 
     PartArr[pos] = e;    
@@ -544,6 +544,24 @@ void TGptDisc::AddPossibleFs(struct TGptPartEntry *entry)
     {
         strcpy(GuidStr, "EFI System");
         Type = PART_TYPE_EFI;
+    }
+
+    if (!strcmp(GuidStr, "0FC63DAF-8483-4772-8E79-3D69D8477DE4"))
+    {
+        strcpy(GuidStr, "Linux Data");
+        Type = PART_TYPE_EXT;
+    }
+
+    if (!strcmp(GuidStr, "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709"))
+    {
+        strcpy(GuidStr, "Linux Root");
+        Type = PART_TYPE_EXT;
+    }
+
+    if (!strcmp(GuidStr, "933AC7E1-2EB4-4F13-B844-0E14E2AEF915"))
+    {
+        strcpy(GuidStr, "Linux Home");
+        Type = PART_TYPE_EXT;
     }
 
     if (Type)

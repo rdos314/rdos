@@ -38,6 +38,7 @@
 #define PART_TYPE_FAT32         3
 #define PART_TYPE_FAT           4
 #define PART_TYPE_EFI           5
+#define PART_TYPE_EXT           6
 
 #endif
 
