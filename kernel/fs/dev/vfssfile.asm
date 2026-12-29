@@ -531,6 +531,9 @@ NotifyReq    Proc near
     push edi
     push ebp
 ;
+    cmp gs:vfs_rd_remain_count,0
+    je nrqDone
+;
     sub edx,gs:vfs_rd_start_msb
     jc nrqDone
 ;
@@ -1020,6 +1023,7 @@ CreateReq    Proc near
     push ebp
 ;
     mov ds:vfsr_callback, OFFSET NotifyReq
+    mov ds:vfs_rd_remain_count,0
     mov ebp,ds
 ;
     mov eax,fs

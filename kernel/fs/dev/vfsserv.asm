@@ -579,15 +579,17 @@ NotifyReq    Endp
 ;                       CX          Lock count
 ;
 ;       RETURNS:        CX          Lock count
+;                       SI          Req mask of existing requests
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 NotifyPart    Proc near
     push gs
     push ebx
-    push esi
+    push edi
 ;
     mov bx,si
+    xor di,di
 
 npLoop:
     or bx,bx
@@ -595,24 +597,27 @@ npLoop:
 ;
     bsf si,bx
     btr bx,si
+    bts di,si
 ;
     movzx esi,si
-    dec esi
-    add esi,esi
-    mov si,fs:[esi].vfsp_req_arr
-    or si,si
+    mov gs,fs:[2*esi-2].vfsp_req_arr
+    push eax
+    mov ax,gs
+    or ax,ax
+    pop eax
     jnz npHandle
 ;
-    int 3
+    btr di,si
     jmp npLoop
 
 npHandle:
-    mov gs,si
     call dword ptr gs:vfsr_callback
     jmp npLoop
 
 npDone:
-    pop esi
+    mov si,di
+;
+    pop edi
     pop ebx
     pop gs
     ret
@@ -624,6 +629,11 @@ NotifyPart    Endp
 ;       NAME:           NotifyVfs
 ;
 ;       DESCRIPTION:    Notify read buffers
+;
+;                       Partitions don't need to be aligned to blocks, so a block can be shared
+;                       between partitions, and between a partition and the disc. The req mask
+;                       doesn't tell which one the req belongs to, so notify all of them. Reqs
+;                       that don't include the block ignore it.
 ;
 ;       PARAMETERS:     DS          VFS sel
 ;                       ES          Server flat sel
@@ -644,6 +654,7 @@ NotifyVfs    Proc near
     push ebp
 ;
     push ebx
+    push ebx                ; reqs not found yet
 ;
     mov ebx,OFFSET vfs_part_arr
     mov ebp,MAX_VFS_PARTITIONS
@@ -671,10 +682,10 @@ nvfLoop:
     jnc nvfNext
 
 nvfHandle:
-    pop esi
+    mov esi,[esp+4]
     call NotifyPart
-    push esi
-    jmp nvfDone
+    not esi
+    and [esp],esi
 
 nvfNext:
     add ebx,2
@@ -683,10 +694,20 @@ nvfNext:
 ;
     mov si,ds:vfs_my_part
     or si,si
-    jz nvfDone
+    jz nvfCheck
 ;
     mov fs,si
-    jmp nvfHandle
+    mov esi,[esp+4]
+    call NotifyPart
+    not esi
+    and [esp],esi
+
+nvfCheck:
+    pop ebx
+    or bx,bx
+    jz nvfDone
+;
+    int 3
 
 nvfDone:
     pop ebx
@@ -1463,6 +1484,12 @@ clvrReq:
     LeaveSection ds:vfsp_req_section
     or bx,bx
     jz clvrDone
+;
+; NotifyVfs might be using the req, so wait until it's done
+;
+    mov ds,ds:vfsp_disc_sel
+    EnterSection ds:vfs_section
+    LeaveSection ds:vfs_section
 ;
     mov es,bx
     FreeBigServSel
