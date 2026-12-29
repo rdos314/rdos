@@ -46,6 +46,7 @@ code    SEGMENT byte public use16 'CODE'
     assume cs:code
 
     extern InitServMem:near
+    extern FreeServMem:near
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
@@ -454,10 +455,10 @@ destroy_ldt     ENDP
 ;
 ;           NAME:           DestroySharedLdt
 ;
-;           DESCRIPTION:    Destroy shared LDT
+;           DESCRIPTION:    Destroy shared LDT & server memory, after the last process is gone
 ;
-;           PARAMETERS:         
-;                           
+;           PARAMETERS:     BX          Serv sel
+;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 destroy_shared_ldt_name DB 'Destroy Shared LDT', 0
@@ -465,26 +466,23 @@ destroy_shared_ldt_name DB 'Destroy Shared LDT', 0
 destroy_shared_ldt     PROC far
     push ds
     push es
-    push ax
-    push bx
+    pushad
 ;
-    GetThread
-    mov ds,ax
-;
-    xor bx,bx
-    xchg bx,ds:p_ldt_obj
     mov ds,bx
+    call FreeServMem
 ;
     xor bx,bx
     xchg bx,ds:ldt_sel
-    xor ax,ax
-    lldt ax
     FreeGdt
 ;
-    xor ax,ax
-    xchg ax,ds:ldt_data_sel
-    mov es,ax
-    FreeMem
+; the limit only covers the part in use, so free the whole area here
+;
+    xor bx,bx
+    xchg bx,ds:ldt_data_sel
+    GetSelectorBaseSize
+    FreeGdt
+    mov ecx,10000h
+    FreeLinear
 ;
     mov ax,ds
     mov es,ax
@@ -492,8 +490,7 @@ destroy_shared_ldt     PROC far
     mov ds,ax
     FreeMem
 ;
-    pop bx
-    pop ax
+    popad
     pop es
     pop ds
     retf32

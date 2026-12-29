@@ -1177,8 +1177,16 @@ serv_close_part    Proc far
 ;
     mov ds,es:vfsp_disc_sel
     test ds:vfs_flags,VFS_FLAG_STOPPED
-    jnz scpDone
+    jz scpFree
 ;
+    EnterSection ds:vfs_section
+    mov ax,ds:vfs_closed_list
+    mov es:vfsp_closed_link,ax
+    mov ds:vfs_closed_list,es
+    LeaveSection ds:vfs_section
+    jmp scpDone
+
+scpFree:
     FreeMem
 
 scpDone:
@@ -3216,6 +3224,12 @@ reply_vfs_block_cmd   Proc far
     lock add es:[edx].sb_usage,1
     or ecx,ecx
     jz rfbcSend
+;
+; mark the block, so it's not freed with the server while it's in use
+;
+    GetPageEntry
+    or ax,SHARE_BLOCK_PAGE
+    SetPageEntry
 
 rfbcCopy:
     GetPageEntry
@@ -3803,6 +3817,10 @@ data_reply  Endp
 
 STOP_CHECK_TICS = 298295
 
+; page entry flag for first page of a block that has been sent to a client. Same as in appmem.asm
+
+SHARE_BLOCK_PAGE = 200h
+
     public RunMsg
 
 reply_tab:
@@ -4054,10 +4072,10 @@ FreeBlock  Proc near
 ;
     mov cx,flat_sel
     mov ds,cx
+    movzx ecx,ds:[edx].sb_pages
     lock sub ds:[edx].sb_usage,1
     jz fbFreePhys
 ;
-    movzx ecx,ds:[edx].sb_pages
     shl ecx,12
     FreeLinear
     jmp fbDone
@@ -4250,6 +4268,13 @@ evioFree:
 ;
     mov es,bx
     GetSelectorBaseSize
+;
+; the server might still access the page, so free it together with the partition
+;
+    GetPageEntry
+    and ax,0F000h
+    mov ds:vfsp_io_phys,eax
+    mov ds:vfsp_io_phys+4,ebx
 ;
     xor eax,eax
     xor ebx,ebx
@@ -4719,6 +4744,9 @@ StartCmd   Proc near
     call HandleToPartFs
     jc scDone
 ;
+; command handles and waits refer to the partition, so it cannot be freed after this
+;
+    mov fs:vfsp_cmd_used,1
     mov ds,fs:vfsp_disc_sel
     call AllocateMsg
     jc scDone

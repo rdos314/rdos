@@ -50,6 +50,10 @@ serv_small_used_mem      DD ?
 serv_big_section         section_typ <>
 serv_small_section       section_typ <>
 
+serv_ref_count           DW ?
+serv_handle_linear       DD ?
+serv_skip_pages          DW ?
+
 serv_gate_sel            DW ?
 
 serv_gate_arr            DW serv_gate_entries DUP (?)

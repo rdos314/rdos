@@ -666,6 +666,29 @@ CloseFileSel   Proc near
 CloseFileSel   Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;       NAME:           IsFileOpen
+;
+;       DESCRIPTION:    Check if file is open
+;
+;       PARAMETERS:     DS             File sel
+;       
+;       RETURNS:        CY             Open
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+    public IsFileOpen
+
+IsFileOpen   Proc near
+    EnterSection ds:kf_entry_section
+    cmp ds:kf_ref_count,1
+    cmc
+    LeaveSection ds:kf_entry_section
+    ret
+IsFileOpen   Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;       
 ;
 ;       NAME:           AddFileReq

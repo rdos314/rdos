@@ -39,6 +39,7 @@ INCLUDE ..\user.inc
 INCLUDE ..\driver.def
 INCLUDE ..\serv.def
 INCLUDE servdev.def
+INCLUDE ..\hint.inc
 
 small_linear_struc      STRUC
 slf_prev    DD ?
@@ -53,6 +54,10 @@ serv_app_alloc           DD ?
 serv_app_section         section_typ <>
 
 serv_app_struc          ENDS
+
+; page entry flag for first page of a block that has been sent to a client. Same as in vfsserv.asm
+
+SHARE_BLOCK_PAGE = 200h
 
 share_block_struc       STRUC
 
@@ -102,6 +107,9 @@ InitServMem  Proc near
 ;
     mov ds:serv_big_used_mem,0
     mov ds:serv_small_used_mem,0
+    mov ds:serv_ref_count,1
+    mov ds:serv_handle_linear,0
+    mov ds:serv_skip_pages,0
 ;
     mov di,OFFSET serv_gate_arr
     xor ax,ax
@@ -127,6 +135,227 @@ InitServMem  Proc near
     pop ds
     ret
 InitServMem  Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;       NAME:           MapServDir
+;
+;       DESCRIPTION:    Map server page table. Freeing the linear address also frees the page table
+;
+;       PARAMETERS:     EBX:EAX     Physical address
+;       
+;       RETURNS:        EDX         Linear address
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+MapServDir  Proc near
+    push eax
+    mov eax,1000h
+    AllocateBigLinear
+    pop eax
+;
+    and ax,0F000h
+    or al,3
+    SetPageEntry
+    ret
+MapServDir  Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;       NAME:           CheckServPage
+;
+;       DESCRIPTION:    Check if server page should be freed. Must be called for all pages in order
+;
+;       PARAMETERS:     DS          Serv sel
+;                       ES          Flat sel
+;                       EBX:EAX     Page entry
+;
+;       RETURNS:        NC          Free page
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+CheckServPage  Proc near
+    cmp ds:serv_skip_pages,0
+    je cspTest
+;
+    dec ds:serv_skip_pages
+    jmp cspKeep
+
+cspTest:
+    test al,1
+    jz cspKeep
+;
+; pages with this bit are only mapped, and not owned by the server
+;
+    test ax,800h
+    jnz cspKeep
+;
+    test ax,SHARE_BLOCK_PAGE
+    jz cspFree
+;
+; first page of a block that has been sent to a client, that might still use it
+;
+    push eax
+    push ecx
+    push edx
+;
+    push eax
+    mov eax,1000h
+    AllocateBigLinear
+    pop eax
+;
+    and ax,0F000h
+    or ax,803h
+    SetPageEntry
+;
+    mov ax,es:[edx].sb_pages
+    lock sub es:[edx].sb_usage,1
+    jz cspUnmap
+;
+    dec ax
+    mov ds:serv_skip_pages,ax
+    stc
+
+cspUnmap:
+    pushf
+    mov ecx,1000h
+    FreeLinear
+    popf
+;
+    pop edx
+    pop ecx
+    pop eax
+    ret
+
+cspKeep:
+    stc
+    ret
+
+cspFree:
+    clc
+    ret
+CheckServPage  Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;       NAME:           FreeServMem
+;
+;       DESCRIPTION:    Free server memory, when no process uses it anymore
+;
+;       PARAMETERS:     DS     Serv sel
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+    public FreeServMem
+
+FreeServMem  Proc near
+    push es
+    pushad
+;
+    xor edx,edx
+    xchg edx,ds:serv_handle_linear
+    or edx,edx
+    jz fsmHandleOk
+;
+    mov ecx,SIZE proc_handle_struc
+    FreeLinear
+
+fsmHandleOk:
+    xor ax,ax
+    xchg ax,ds:serv_gate_sel
+    or ax,ax
+    jz fsmGateOk
+;
+    mov es,ax
+    FreeMem
+
+fsmGateOk:
+    mov ax,flat_sel
+    mov es,ax
+    mov esi,OFFSET serv_dir_arr
+    UsesPae
+    jnc fsmPae
+;
+    mov ebp,(sys_page_linear - serv_linear) SHR 22
+
+fsmDirLoop32:
+    xor ebx,ebx
+    xor eax,eax
+    xchg eax,ds:[esi]
+    test al,1
+    jz fsmDirNext32
+;
+    call MapServDir
+    mov edi,edx
+    mov ecx,400h
+
+fsmPageLoop32:
+    mov eax,es:[edi]
+    xor ebx,ebx
+    call CheckServPage
+    jc fsmPageNext32
+;
+    FreePhysical
+
+fsmPageNext32:
+    add edi,4
+    sub ecx,1
+    jnz fsmPageLoop32
+;
+    mov ecx,1000h
+    FreeLinear
+
+fsmDirNext32:
+    add esi,4
+    sub ebp,1
+    jnz fsmDirLoop32
+    jmp fsmDone
+
+fsmPae:
+    mov ebp,(sys_page_linear - serv_linear) SHR 21
+
+fsmDirLoop64:
+    xor eax,eax
+    xchg eax,ds:[esi]
+    xor ebx,ebx
+    xchg ebx,ds:[esi+4]
+    test al,1
+    jz fsmDirNext64
+;
+    call MapServDir
+    mov edi,edx
+    mov ecx,200h
+
+fsmPageLoop64:
+    mov eax,es:[edi]
+    mov ebx,es:[edi+4]
+    call CheckServPage
+    jc fsmPageNext64
+;
+    FreePhysical
+
+fsmPageNext64:
+    add edi,8
+    sub ecx,1
+    jnz fsmPageLoop64
+;
+    mov ecx,1000h
+    FreeLinear
+
+fsmDirNext64:
+    add esi,8
+    sub ebp,1
+    jnz fsmDirLoop64
+
+fsmDone:
+    popad
+    pop es
+    ret
+FreeServMem  Endp
+
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;       

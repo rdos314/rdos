@@ -1829,6 +1829,114 @@ icDone:
 InvalidateCache    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;       NAME:           FreeCache
+;
+;       DESCRIPTION:    Free cached pages of a disc that has been removed
+;
+;       PARAMETERS:     DS          VFS sel
+;                       AL          0 = keep pages that are used by files, 1 = free all
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+    public FreeCache
+
+FreeCache    Proc near
+    push es
+    pushad
+;
+    movzx ebp,al
+    mov ax,serv_flat_sel
+    mov es,eax
+;
+    EnterSection ds:vfs_section
+    xor ebx,ebx
+
+fcMsbLoop:
+    cmp ebx,ds:vfs_buf_count
+    jae fcDone
+;
+    mov edi,ds:[4*ebx].vfs_buf_arr
+    or edi,edi
+    jz fcMsbNext
+;
+    and di,0F000h
+    mov ecx,400h
+
+fcPtrLoop:
+    mov edx,es:[edi]
+    or edx,edx
+    jz fcPtrNext
+;
+    push ecx
+    and dx,0F000h
+    mov ecx,400h
+
+fcDirLoop:
+    mov esi,es:[edx]
+    or esi,esi
+    jz fcDirNext
+;
+    push ecx
+    and si,0F000h
+    mov ecx,200h
+
+fcPhysLoop:
+    test es:[esi].vfsp_flags,VFS_PHYS_PRESENT
+    jz fcPhysNext
+;
+    or ebp,ebp
+    jnz fcPhysFree
+;
+    cmp es:[esi].vfsp_ref_bitmap,0
+    jne fcPhysNext
+
+fcPhysFree:
+    push ebx
+    mov eax,es:[esi]
+    and ax,0F000h
+    movzx ebx,word ptr es:[esi+4]
+    FreePhysical
+    pop ebx
+;
+    xor eax,eax
+    mov es:[esi],eax
+    mov es:[esi+4],eax
+    dec ds:vfs_cached_pages
+
+fcPhysNext:
+    add esi,8
+    sub ecx,1
+    jnz fcPhysLoop
+;
+    pop ecx
+
+fcDirNext:
+    add edx,4
+    sub ecx,1
+    jnz fcDirLoop
+;
+    pop ecx
+
+fcPtrNext:
+    add edi,4
+    sub ecx,1
+    jnz fcPtrLoop
+
+fcMsbNext:
+    inc ebx
+    jmp fcMsbLoop
+
+fcDone:
+    LeaveSection ds:vfs_section
+;
+    popad
+    pop es
+    ret
+FreeCache    Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;       
 ;
 ;       NAME:           GetIoStart

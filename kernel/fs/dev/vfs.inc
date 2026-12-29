@@ -137,6 +137,7 @@ vfs_part_done            DW ?
 vfs_cmd_thread           DW ?
 vfs_vendor_str           DB 256 DUP(?)
 
+vfs_closed_list          DW ?
 vfs_my_part              DW ?
 vfs_part_arr             DW MAX_VFS_PARTITIONS DUP(?)
 
@@ -234,6 +235,9 @@ vfsp_io_section           section_typ <>
 vfsp_io_sel               DW ?
 vfsp_io_thread            DW ?
 vfsp_io_wr_ptr            DW ?
+vfsp_io_phys              DD ?,?
+vfsp_closed_link          DW ?
+vfsp_cmd_used             DW ?
 vfsp_app_sel              DW ?
 vfsp_disc_sel             DW ?
 vfsp_flag                 DW ?

@@ -48,6 +48,7 @@ include ..\wait.inc
 include gate.def
 include exec.def
 INCLUDE servdev.def
+INCLUDE ..\hint.inc
 
 MSR_SYSENTER_CS  = 174h
 MSR_SYSENTER_ESP = 175h
@@ -2176,6 +2177,59 @@ DeleteProcess   Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
 ;
+;       NAME:           free_serv_handle
+;
+;       DESCRIPTION:    Free process handle table of server
+;
+;       PARAMETERS:     DS          Process sel
+;                       ES          Thread
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+free_serv_handle Proc near
+    push ds
+    push es
+    pushad
+;
+    mov bx,es:p_serv_sel
+    or bx,bx
+    jz fshDone
+;
+    xor edx,edx
+    xchg edx,ds:pf_handle_linear
+    or edx,edx
+    jz fshDone
+;
+; the table that is mapped in the shared LDT might still be used by the other servers
+;
+    mov ds,bx
+    mov es,ds:ldt_data_sel
+    mov bx,proc_handle_sel AND 0FFF8h
+    mov ecx,es:[bx+2]
+    rol ecx,8
+    mov cl,es:[bx+7]
+    ror ecx,8
+    cmp ecx,edx
+    jne fshFree
+;
+    xchg edx,ds:serv_handle_linear
+    or edx,edx
+    jz fshDone
+
+fshFree:
+    mov ecx,SIZE proc_handle_struc
+    FreeLinear
+
+fshDone:
+    popad
+    pop es
+    pop ds
+    ret
+free_serv_handle Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
 ;       NAME:           delete_process_sel
 ;
 ;       DESCRIPTION:    Delete process selector
@@ -2204,6 +2258,8 @@ dpsCurDirOk:
     DeleteEnvSel
 
 dpsEnvOk:
+    call free_serv_handle
+;
     mov ax,es:p_proc_id
     mov ds,es:p_prog_sel
     EnterSection ds:pr_section
@@ -2337,7 +2393,19 @@ stThreadOk:
     FreeMem
     pop es
 ;
+    push es:p_serv_sel
     call DeleteProcess
+    pop bx
+    or bx,bx
+    jz stThreadLoop
+;
+    push ds
+    mov ds,bx
+    lock sub ds:serv_ref_count,1
+    pop ds
+    jnz stThreadLoop
+;
+    DestroySharedLdt
     jmp stThreadLoop
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -8728,6 +8796,16 @@ create_process_sel Proc near
     mov es:pf_mem_blocks,0
     InitSection es:pf_mem_section
 ;
+    mov ax,fs:p_serv_sel
+    or ax,ax
+    jz cpsServOk
+;
+    push ds
+    mov ds,ax
+    lock add ds:serv_ref_count,1
+    pop ds
+
+cpsServOk:
     mov fs:p_prog_id,bx
     movzx ebx,bx
     GetProgramSel
@@ -10438,6 +10516,7 @@ create_serv_proc  PROC far
     mov dx,[ebp].cr_prio
     call init_thread_block
     mov es:p_debug_event,0
+    mov es:p_serv_sel,0
 ;
     mov ax,es
     mov ds,ax

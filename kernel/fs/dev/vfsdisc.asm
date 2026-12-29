@@ -17,6 +17,7 @@ include ..\wait.inc
 include ..\os\protseg.def
 include ..\os\exec.def
 include vfs.inc
+include vfsfile.inc
 
     .386p
 
@@ -61,6 +62,9 @@ code    SEGMENT byte public 'CODE'
     assume cs:code
 
     extern InvalidateCache:near
+    extern FreeCache:near
+    extern CloseFileSel:near
+    extern IsFileOpen:near
     extern StopPartitions:near
     extern StopRequests:near
     extern DiscReadIo:near
@@ -116,6 +120,7 @@ CreateDiscSel  Proc near
     mov es:vfs_cached_pages,0
     mov es:vfs_part_thread,0
     mov es:vfs_part_done,0
+    mov es:vfs_closed_list,0
     mov es:vfs_bitmap_count,0
     InitSection es:vfs_bitmap_section
     mov es:vfs_zero_page_count,0
@@ -656,6 +661,267 @@ ReleaseDisc  Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
 ;
+;       NAME:           WaitProgramEnd
+;
+;       DESCRIPTION:    Wait for server program to end
+;
+;       PARAMETERS:     BX      Program ID
+;                       EDX     Max number of 25 ms periods
+;       
+;       RETURNS:        NC      Ended
+;                       EDX     Remaining periods
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+WaitProgramEnd  Proc near
+    push eax
+    push ebx
+;
+    movzx ebx,bx
+
+wpeLoop:
+    GetProgramSel
+    cmc
+    jnc wpeDone
+;
+    sub edx,1
+    jc wpeDone
+;
+    mov ax,25
+    WaitMilliSec
+    jmp wpeLoop
+
+wpeDone:
+    pop ebx
+    pop eax
+    ret
+WaitProgramEnd  Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;       NAME:           HasOpenFiles
+;
+;       DESCRIPTION:    Check if any file is open on the closed partitions
+;
+;       PARAMETERS:     DS      Disc sel
+;       
+;       RETURNS:        CY      At least one file is open
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+HasOpenFiles  Proc near
+    push es
+    push fs
+    pushad
+;
+    mov ax,ds:vfs_closed_list
+
+hofPartLoop:
+    or ax,ax
+    clc
+    jz hofDone
+;
+    mov fs,ax
+    mov esi,OFFSET vfsp_file_arr
+    mov ecx,MAX_VFS_FILE_COUNT
+
+hofFileLoop:
+    mov ax,fs:[esi].ff_sel
+    or ax,ax
+    jz hofFileNext
+;
+    push ds
+    mov ds,ax
+    call IsFileOpen
+    pop ds
+    jc hofDone
+
+hofFileNext:
+    add esi,SIZE file_part_struc
+    sub ecx,1
+    jnz hofFileLoop
+;
+    mov ax,fs:vfsp_closed_link
+    jmp hofPartLoop
+
+hofDone:
+    popad
+    pop fs
+    pop es
+    ret
+HasOpenFiles  Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;       NAME:           FreeStoppedPart
+;
+;       DESCRIPTION:    Free partition without open files on a removed disc
+;
+;       PARAMETERS:     FS      Part sel
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+FreeStoppedPart  Proc near
+    push es
+    pushad
+;
+    mov esi,OFFSET vfsp_file_arr
+    mov ecx,MAX_VFS_FILE_COUNT
+
+fspFileLoop:
+    xor ax,ax
+    xchg ax,fs:[esi].ff_sel
+    or ax,ax
+    jz fspFileNext
+;
+    call CloseFileSel
+
+fspFileNext:
+    add esi,SIZE file_part_struc
+    sub ecx,1
+    jnz fspFileLoop
+;
+    mov esi,OFFSET vfsp_cmd_arr
+    mov ecx,32
+
+fspMsgLoop:
+    xor ax,ax
+    xchg ax,fs:[esi].vfss_sel
+    or ax,ax
+    jz fspMsgNext
+;
+    mov es,ax
+    FreeMem
+
+fspMsgNext:
+    add esi,SIZE vfs_server_msg
+    sub ecx,1
+    jnz fspMsgLoop
+;
+    mov eax,fs:vfsp_io_phys
+    mov ebx,fs:vfsp_io_phys+4
+    mov ecx,eax
+    or ecx,ebx
+    jz fspIoOk
+;
+    FreePhysical
+
+fspIoOk:
+    mov eax,fs
+    mov es,eax
+    xor eax,eax
+    mov fs,eax
+    FreeMem
+;
+    popad
+    pop es
+    ret
+FreeStoppedPart  Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;       NAME:           FreeStoppedDisc
+;
+;       DESCRIPTION:    Free cache and partitions of a removed disc
+;
+;       PARAMETERS:     DS      Disc sel
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+FreeStoppedDisc  Proc near
+    push fs
+    pushad
+;
+; wait until neither the disc driver nor the servers use the cache
+;
+    mov edx,400
+
+fsdServerLoop:
+    cmp ds:vfs_server,0
+    je fsdServerOk
+;
+    sub edx,1
+    jc fsdDone
+;
+    mov ax,25
+    WaitMilliSec
+    jmp fsdServerLoop
+
+fsdServerOk:
+    mov bx,ds:vfs_app_sel
+    call WaitProgramEnd
+    jc fsdDone
+;
+    mov ax,ds:vfs_closed_list
+
+fsdWaitLoop:
+    or ax,ax
+    jz fsdWaitOk
+;
+    mov fs,ax
+    mov bx,fs:vfsp_app_sel
+    call WaitProgramEnd
+    jc fsdDone
+;
+    mov ax,fs:vfsp_closed_link
+    jmp fsdWaitLoop
+
+fsdWaitOk:
+;
+; let threads that were waiting for the servers leave the partitions
+;
+    mov ax,1000
+    WaitMilliSec
+;
+    call HasOpenFiles
+    jc fsdKeep
+;
+; a file might just have been closed
+;
+    mov ax,500
+    WaitMilliSec
+;
+    mov al,1
+    call FreeCache
+;
+    xor ax,ax
+    xchg ax,ds:vfs_closed_list
+
+fsdFreeLoop:
+    or ax,ax
+    jz fsdDone
+;
+    mov fs,ax
+    mov dx,fs:vfsp_closed_link
+;
+    cmp fs:vfsp_cmd_used,0
+    jne fsdFreeNext
+;
+    call FreeStoppedPart
+
+fsdFreeNext:
+    mov ax,dx
+    jmp fsdFreeLoop
+
+fsdKeep:
+;
+; open files refer to the partition and to locked pages
+;
+    xor al,al
+    call FreeCache
+
+fsdDone:
+    popad
+    pop fs
+    ret
+FreeStoppedDisc  Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
 ;       NAME:           HandleDiscMsg
 ;
 ;       DESCRIPTION:    Handle disc msg
@@ -717,6 +983,7 @@ hdPartLoop:
     mov ax,250
     WaitMilliSec
     call ReleaseDisc
+    call FreeStoppedDisc
     jmp hdDone
 
 hdPartWait:
