@@ -41,6 +41,9 @@ include ..\fs\dev\vfs.inc
 
 MAX_DISCS   = 16
 
+DISC_TIMEOUT      = 5000            ; ms per transfer
+DISC_INIT_TICS    = 1193 * 30000    ; tics to get the disc ready
+
 drive_struc STRUC
 
 drive_nr                DB ?
@@ -74,6 +77,7 @@ disc_dev_handle         DW ?
 
 disc_bulk_in_pipe       DB ?
 disc_bulk_out_pipe      DB ?
+disc_interface          DB ?
 
 disc_bulk_in_maxsize    DW ?
 disc_bulk_out_maxsize   DW ?
@@ -97,6 +101,7 @@ disc_vendor             DW ?
 disc_prod               DW ?
 
 disc_exp_tag            DD ?
+disc_init_timeout       DD ?,?
 ;
 ; do not reorganize, connected to responses
 ;
@@ -241,7 +246,7 @@ ResetDevice Proc near
     mov al,0FFh
     mov ah,21h
     xor dx,dx
-    xor si,si
+    movzx si,fs:disc_interface
     xor cx,cx
     SendUsbDeviceControlMsg
 ;
@@ -276,6 +281,7 @@ Inquiry Proc near
     mov es:disc_cbw_cmd_data+5,0
     mov eax,0F000FFFFh
     call SendCbw
+    jc inqDone
 ;    
     mov es,fs:disc_bulk_in_buf
     mov ecx,36
@@ -472,7 +478,7 @@ InitVfs   Proc far
     mov bx,fs:disc_dev_handle
     mov dl,fs:disc_bulk_out_pipe
     mov cx,1000h
-    mov ax,500
+    mov ax,DISC_TIMEOUT
     OpenUsbRawPipe
     mov fs:disc_bulk_out_buf,es
     pop es
@@ -481,11 +487,16 @@ InitVfs   Proc far
     mov bx,fs:disc_dev_handle
     mov dl,fs:disc_bulk_in_pipe
     mov cx,1000h
-    mov ax,1500
+    mov ax,DISC_TIMEOUT
     OpenUsbRawPipe
     mov fs:disc_bulk_in_buf,es
     pop es
 ;
+    GetSystemTime
+    add eax,DISC_INIT_TICS
+    adc edx,0
+    mov fs:disc_init_timeout,eax
+    mov fs:disc_init_timeout+4,edx
     mov cx,32
 
 ivRetryLoop:
@@ -504,6 +515,11 @@ ivRetry:
     pop cx
     sub cx,1
     jz ivClose
+;
+    GetSystemTime
+    sub eax,fs:disc_init_timeout
+    sbb edx,fs:disc_init_timeout+4
+    jnc ivClose
 ;
     call ResetDevice
 ;
@@ -775,6 +791,9 @@ rvfsFail:
 ;
     call ResetDevice
 ;
+    mov ax,100
+    WaitMilliSec
+;
     pop edx
     pop ecx
     pop eax
@@ -936,12 +955,14 @@ wvfsWrite:
     jmp wvfsDone
 
 wvfsFail:
-    int 3
     mov bx,fs:disc_dev_handle
     IsUsbDeviceConnected
     jc wvfsDetached
 ;
     call ResetDevice
+;
+    mov ax,100
+    WaitMilliSec
 ;
     pop edx
     pop ecx
@@ -1095,7 +1116,19 @@ uaCheckLoop:
 ;    
     mov cl,es:[di].uid_class
     cmp cl,8
-    je uaFound
+    jne uaCheckNext
+;
+    mov cl,es:[di].uid_sub_class
+    cmp cl,6
+    jne uaCheckNext
+;
+    mov cl,es:[di].uid_proto
+    cmp cl,50h
+    jne uaCheckNext
+;
+    mov cl,es:[di].uid_alt_id
+    or cl,cl
+    jz uaFound
 
 uaCheckNext:
     movzx cx,es:[di].ucd_len
@@ -1116,14 +1149,7 @@ uaFail:
     jmp uaDone
 
 uaFound:
-    mov cl,es:[di].uid_sub_class
-    cmp cl,6
-    jne uaFail
-;
-    mov cl,es:[di].uid_proto
-    cmp cl,50h
-    jne uaFail
-;        
+    push di
     push ax
     ConfigUsbDevice
     pop ax
@@ -1138,6 +1164,13 @@ uaFound:
     mov ax,es
     mov gs,ax
     pop es
+    pop di
+;
+    mov cl,es:[di].uid_id
+    mov gs:disc_interface,cl
+    mov gs:disc_bulk_in_pipe,0
+    mov gs:disc_bulk_out_pipe,0
+    mov gs:disc_handle,0
 ;
     pop cx
     mov gs:disc_serial,cl
@@ -1148,13 +1181,22 @@ uaFound:
     pop cx
     mov gs:disc_vendor,cx
 ;        
-    xor di,di
-    movzx cx,es:ucd_len
-    add di,cx
+; only use endpoints that belong to the found interface. Other alternate
+; settings (like UAS) have their own endpoints
+;
+    jmp uaDescrNext
 
 uaDescrLoop:
     mov cl,es:[di].udd_type
+    cmp cl,4
+    je uaDescrDone
+;
     cmp cl,5
+    jne uaDescrNext
+;
+    mov cl,es:[di].ued_attrib
+    and cl,3
+    cmp cl,2
     jne uaDescrNext
 ;
     mov cl,es:[di].ued_address
@@ -1184,6 +1226,25 @@ uaDescrNext:
     jb uaDescrLoop    
 
 uaDescrDone:
+    mov cl,gs:disc_bulk_in_pipe
+    or cl,cl
+    jz uaNoPipes
+;
+    mov cl,gs:disc_bulk_out_pipe
+    or cl,cl
+    jnz uaPipesOk
+
+uaNoPipes:
+    push es
+    mov ax,gs
+    mov es,ax
+    xor ax,ax
+    mov gs,ax
+    FreeMem
+    pop es
+    jmp uaFail
+
+uaPipesOk:
     xor di,di
     mov si,OFFSET disc_name
 

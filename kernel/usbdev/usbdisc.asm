@@ -40,6 +40,10 @@ include ..\usbdev\usb.inc
 
 MAX_DISCS   = 16
 
+DISC_TIMEOUT      = 5000            ; ms per transfer
+DISC_INIT_TICS    = 1193 * 30000    ; tics to get the disc ready
+DISC_TRIES        = 5
+
 drive_struc STRUC
 
 drive_nr                DB ?
@@ -73,6 +77,7 @@ disc_dev_handle         DW ?
 
 disc_bulk_in_pipe       DB ?
 disc_bulk_out_pipe      DB ?
+disc_interface          DB ?
 
 disc_bulk_in_maxsize    DW ?
 disc_bulk_out_maxsize   DW ?
@@ -96,6 +101,8 @@ disc_vendor             DW ?
 disc_prod               DW ?
 
 disc_exp_tag            DD ?
+disc_init_timeout       DD ?,?
+disc_retries            DB ?
 ;
 ; do not reorganize, connected to responses
 ;
@@ -240,13 +247,51 @@ ResetDevice Proc near
     mov al,0FFh
     mov ah,21h
     xor dx,dx
-    xor si,si
+    movzx si,fs:disc_interface
     xor cx,cx
     SendUsbDeviceControlMsg
 ;
     popad
     ret
 ResetDevice     Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;   NAME:           PrepareRetry
+;
+;   DESCRIPTION:    Reset device after a failed transfer
+;
+;   PARAMETERS:     FS      Disc sel
+;
+;   RETURNS:        NC      Try again
+;                   CY      Give up
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+PrepareRetry Proc near
+    push ax
+    push bx
+;
+    mov bx,fs:disc_dev_handle
+    IsUsbDeviceConnected
+    jc prDone
+;
+    call ResetDevice
+;
+    sub fs:disc_retries,1
+    stc
+    jz prDone
+;
+    mov ax,100
+    WaitMilliSec
+    clc
+
+prDone:
+    pop bx
+    pop ax
+    ret
+PrepareRetry     Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
@@ -275,6 +320,7 @@ Inquiry Proc near
     mov es:disc_cbw_cmd_data+5,0
     mov eax,0F000FFFFh
     call SendCbw
+    jc inqDone
 ;    
     mov es,fs:disc_bulk_in_buf
     mov ecx,36
@@ -569,13 +615,16 @@ rdDoTrans:
     add eax,ebx
     mov edx,eax
 ;    
-    shl ebp,9
+    mov fs:disc_retries,DISC_TRIES
 
 rdRetry:
+    push edx
+    mov ecx,ebp
+    shl ecx,9
     push es
     mov es,fs:disc_bulk_out_buf    
     mov es:disc_cbw_tag,edx
-    mov es:disc_cbw_transfer_len,ebp
+    mov es:disc_cbw_transfer_len,ecx
     mov es:disc_cbw_flags,80h
     mov es:disc_cbw_cmd_len,10
     mov es:disc_cbw_cmd_data,28h
@@ -589,7 +638,6 @@ rdRetry:
 ;
     mov es:disc_cbw_cmd_data+6,0
 ;
-    shr ebp,9
     mov ax,bp
     xchg al,ah    
     mov word ptr es:disc_cbw_cmd_data+7,ax
@@ -607,15 +655,15 @@ rdRetry:
     jnc rdOk
     
 rdFail:
-    call ResetDevice
-    jmp rdRetry
-
-rdFailLoop:    
-    pop ecx
+    pop edx
+    call PrepareRetry
+    jnc rdRetry
 ;
+    pop ecx
+
+rdFailLoop:
     mov edi,es:[esi]
-    mov eax,es:[edi].dh_data
-    mov es:[eax].dh_state,STATE_BAD
+    mov es:[edi].dh_state,STATE_BAD
     mov bx,fs:disc_handle
     DiscRequestCompleted
     add esi,4
@@ -626,6 +674,7 @@ rdFailLoop:
     jmp rdNext
 
 rdOk:
+    pop edx
     pop ecx
 
 rdOkLoop:
@@ -790,13 +839,16 @@ wdDoTrans:
     add eax,ebx
     mov edx,eax
 ;
-    shl ebp,9
+    mov fs:disc_retries,DISC_TRIES
 
 wdRetry:
+    push edx
+    mov ecx,ebp
+    shl ecx,9
     push es
     mov es,fs:disc_bulk_out_buf    
     mov es:disc_cbw_tag,edx
-    mov es:disc_cbw_transfer_len,ebp
+    mov es:disc_cbw_transfer_len,ecx
     mov es:disc_cbw_flags,0
     mov es:disc_cbw_cmd_len,10
     mov es:disc_cbw_cmd_data,2Ah
@@ -810,7 +862,6 @@ wdRetry:
 ;
     mov es:disc_cbw_cmd_data+6,0
 ;
-    shr ebp,9
     mov ax,bp
     xchg al,ah    
     mov word ptr es:disc_cbw_cmd_data+7,ax
@@ -828,13 +879,15 @@ wdRetry:
     jnc wdOk
     
 wdFail:
-    call ResetDevice
-    jmp wdRetry
+    pop edx
+    call PrepareRetry
+    jnc wdRetry
+;
+    pop ecx
 
-wdFailLoop:    
+wdFailLoop:
     mov edi,es:[esi]
-    mov eax,es:[edi].dh_data
-    mov es:[eax].dh_state,STATE_BAD
+    mov es:[edi].dh_state,STATE_BAD
     mov bx,fs:disc_handle
     DiscRequestCompleted
     add esi,4
@@ -845,6 +898,7 @@ wdFailLoop:
     jmp wdNext
 
 wdOk:
+    pop edx
     pop ecx
 
 wdOkLoop:
@@ -950,7 +1004,7 @@ dtInsDo:
     mov bx,fs:disc_dev_handle
     mov dl,fs:disc_bulk_out_pipe
     mov cx,1000h
-    mov ax,500
+    mov ax,DISC_TIMEOUT
     OpenUsbRawPipe
     mov fs:disc_bulk_out_buf,es
     pop es
@@ -959,11 +1013,16 @@ dtInsDo:
     mov bx,fs:disc_dev_handle
     mov dl,fs:disc_bulk_in_pipe
     mov cx,1000h
-    mov ax,1500
+    mov ax,DISC_TIMEOUT
     OpenUsbRawPipe
     mov fs:disc_bulk_in_buf,es
     pop es
 ;
+    GetSystemTime
+    add eax,DISC_INIT_TICS
+    adc edx,0
+    mov fs:disc_init_timeout,eax
+    mov fs:disc_init_timeout+4,edx
     mov cx,32
 
 dtRetryLoop:
@@ -982,6 +1041,11 @@ dtRetry:
     pop cx
     sub cx,1
     jz dtFailed
+;
+    GetSystemTime
+    sub eax,fs:disc_init_timeout
+    sbb edx,fs:disc_init_timeout+4
+    jnc dtFailed
 ;
     call ResetDevice
 ;
@@ -1060,12 +1124,17 @@ dtEnd:
     mov bx,fs:disc_dev_handle
     CloseUsbDevice
 ;
+    mov bx,fs:disc_handle
+    or bx,bx
+    jz dtFree
+;
     mov al,fs:disc_nr
     ResetDisc
 ;
     mov bx,fs:disc_handle
     StopDisc    
-;    
+
+dtFree:
     mov bx,fs
     mov es,bx
     xor ax,ax
@@ -1200,7 +1269,19 @@ uaCheckLoop:
 ;    
     mov cl,es:[di].uid_class
     cmp cl,8
-    je uaFound
+    jne uaCheckNext
+;
+    mov cl,es:[di].uid_sub_class
+    cmp cl,6
+    jne uaCheckNext
+;
+    mov cl,es:[di].uid_proto
+    cmp cl,50h
+    jne uaCheckNext
+;
+    mov cl,es:[di].uid_alt_id
+    or cl,cl
+    jz uaFound
 
 uaCheckNext:
     movzx cx,es:[di].ucd_len
@@ -1221,14 +1302,7 @@ uaFail:
     jmp uaDone
 
 uaFound:
-    mov cl,es:[di].uid_sub_class
-    cmp cl,6
-    jne uaFail
-;
-    mov cl,es:[di].uid_proto
-    cmp cl,50h
-    jne uaFail
-;        
+    push di
     push ax
     ConfigUsbDevice
     pop ax
@@ -1243,6 +1317,13 @@ uaFound:
     mov ax,es
     mov gs,ax
     pop es
+    pop di
+;
+    mov cl,es:[di].uid_id
+    mov gs:disc_interface,cl
+    mov gs:disc_bulk_in_pipe,0
+    mov gs:disc_bulk_out_pipe,0
+    mov gs:disc_handle,0
 ;
     pop cx
     mov gs:disc_serial,cl
@@ -1253,13 +1334,22 @@ uaFound:
     pop cx
     mov gs:disc_vendor,cx
 ;        
-    xor di,di
-    movzx cx,es:ucd_len
-    add di,cx
+; only use endpoints that belong to the found interface. Other alternate
+; settings (like UAS) have their own endpoints
+;
+    jmp uaDescrNext
 
 uaDescrLoop:
     mov cl,es:[di].udd_type
+    cmp cl,4
+    je uaDescrDone
+;
     cmp cl,5
+    jne uaDescrNext
+;
+    mov cl,es:[di].ued_attrib
+    and cl,3
+    cmp cl,2
     jne uaDescrNext
 ;
     mov cl,es:[di].ued_address
@@ -1289,6 +1379,25 @@ uaDescrNext:
     jb uaDescrLoop    
 
 uaDescrDone:
+    mov cl,gs:disc_bulk_in_pipe
+    or cl,cl
+    jz uaNoPipes
+;
+    mov cl,gs:disc_bulk_out_pipe
+    or cl,cl
+    jnz uaPipesOk
+
+uaNoPipes:
+    push es
+    mov ax,gs
+    mov es,ax
+    xor ax,ax
+    mov gs,ax
+    FreeMem
+    pop es
+    jmp uaFail
+
+uaPipesOk:
     xor di,di
     mov si,OFFSET disc_name
 

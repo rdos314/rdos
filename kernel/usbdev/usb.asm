@@ -3772,6 +3772,16 @@ ReadDescriptors       Proc near
     stc
     jz rudDone
 ;
+; SuperSpeed devices report the size as an exponent (9). The size is always 512, 
+; which the control pipe already uses
+;
+    cmp es:usbd_speed,3
+    jne rudLenBytes
+;
+    mov es:usbd_maxlen,512
+    jmp rudLenOk
+
+rudLenBytes:
     cmp ax,es:usbd_maxlen
     je rudLenOk
 ;    

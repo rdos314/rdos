@@ -2369,6 +2369,155 @@ SetPipeTr   Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
 ;
+;   NAME:           ResetPipe
+;
+;   DESCRIPTION:    Reset halted pipe
+;
+;   PARAMETERS:     DS      Function selector
+;                   ES      Device selector
+;                   GS      Pipe sel
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+ResetPipe   Proc near
+    pushad
+;
+    call WaitForCommandTrb
+;
+    mov ah,es:xd_slot
+    mov al,gs:xp_db_target
+    mov ds:[di].trb_control,ax
+;
+    mov al,TRB_TYPE_RESET_ENDP
+    call SendCommandTrb
+;
+    popad
+    ret
+ResetPipe   Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;   NAME:           ResetRawRing
+;
+;   DESCRIPTION:    Take back all raw TRBs and restart from the first
+;
+;   PARAMETERS:     GS      Pipe sel
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+ResetRawRing   Proc near
+    push fs
+    pushad
+;
+    mov ax,flat_sel
+    mov fs,ax
+    mov esi,gs:xp_ring_linear
+    mov cx,gs:xp_ring_entries
+
+rrrLoop:
+    and fs:[esi].trb_type,NOT 1
+    add esi,10h
+    loop rrrLoop
+;
+    mov fs,gs:usbp_raw_sel
+    mov fs:xr_pos,0
+;
+    popad
+    pop fs
+    ret
+ResetRawRing   Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;   NAME:           ClearPipeHalt
+;
+;   DESCRIPTION:    Clear endpoint halt in device
+;
+;   PARAMETERS:     DS      Function selector
+;                   ES      Device selector
+;                   GS      Pipe sel
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+ClearPipeHalt   Proc near
+    pushad
+;
+    mov es:usbd_control_buf.usd_type,2
+    mov es:usbd_control_buf.usd_req,1
+    mov es:usbd_control_buf.usd_value,0
+    movzx ax,gs:ued_address
+    mov es:usbd_control_buf.usd_index,ax
+    mov es:usbd_control_buf.usd_len,0
+    call fword ptr ds:control_msg_proc
+;
+    popad
+    ret
+ClearPipeHalt   Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;   NAME:           RecoverRawPipe
+;
+;   DESCRIPTION:    Make raw pipe usable after a timeout or an error
+;
+;                   A stopped endpoint keeps its data toggle, so the device
+;                   is only told to clear it if the endpoint was halted.
+;
+;   PARAMETERS:     DS      Function selector
+;                   ES      Device selector
+;                   GS      Pipe sel
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+RecoverRawPipe   Proc near
+    pushad
+;
+    lock and gs:usbp_flags,NOT PIPE_FLAG_ACTIVE
+    xor bp,bp
+    mov cx,4
+
+rrpLoop:
+    call GetPipeState
+    or al,al
+    jz rrpDone
+;
+    cmp al,1
+    je rrpStop
+;
+    cmp al,2
+    jne rrpStopped
+
+rrpHalted:
+    mov bp,1
+    call ResetPipe
+    jmp rrpNext
+
+rrpStop:
+    call StopPipe
+
+rrpNext:
+    loop rrpLoop
+
+rrpStopped:
+    call ResetRawRing
+    call SetPipeTr
+;
+    or bp,bp
+    jz rrpDone
+;
+    call ClearPipeHalt
+
+rrpDone:
+    popad
+    ret
+RecoverRawPipe   Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
 ;       NAME:           AllocatePipe
 ;
 ;       DESCRIPTION:    Allocate pipe
@@ -3270,12 +3419,13 @@ FinishRaw   Proc far
 ;
     mov fs,gs:usbp_raw_sel
     mov al,fs:xr_res
-    or al,al
-    jnz frEval
+    cmp al,1
+    je frEval
 ;
-    call StopPipe
-    mov ax,25
-    WaitMilliSec
+    cmp al,0Dh
+    je frEval
+;
+    call RecoverRawPipe
     stc
     jmp frDone
 
@@ -3308,16 +3458,6 @@ frEval:
 frPtrOk:
     mov ds:xr_pos,bx
     sub cx,ds:xr_remain
-;
-    mov al,ds:xr_res
-    cmp al,1
-    je frOk
-;
-    cmp al,0Dh
-    stc
-    jne frDone
-
-frOk:
     clc
 
 frDone:
@@ -3818,9 +3958,7 @@ HandleRaw   Proc near
     push ebx
     push ecx
     push edx
-    push ebp
 ;
-    mov ebp,ds
     mov ds,bx
     mov bx,ds:usbr_wait_dev
 ;
@@ -3830,24 +3968,8 @@ HandleRaw   Proc near
     shr edx,4
     movzx eax,ds:xr_pos
     cmp edx,eax
-    je hrHandle
+    jne hrDone
 ;
-    mov ds,ebp
-    mov dl,gs:ued_address
-    movzx ebx,dl
-    shl ebx,4
-    add ebx,ds:xhc_port_offset
-;    
-    mov eax,ds:[ebx]
-    test al,1
-    jz hrDone
-;
-    and eax,0EE03E1h
-    or al,10h
-    mov ds:[ebx],eax
-    jmp hrDone
-
-hrHandle:
     mov ds:xr_remain,cx
 ;
     mov eax,ecx
@@ -3867,7 +3989,6 @@ hrNotError:
     SignalWaitDev
 
 hrDone:
-    pop ebp
     pop edx
     pop ecx
     pop ebx
@@ -4002,6 +4123,7 @@ teIn:
 ;
     mov gs,ax
     call CheckIn
+    jmp teDone
 
 teOut:
     movzx bx,bl
