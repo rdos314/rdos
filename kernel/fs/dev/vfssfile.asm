@@ -1031,6 +1031,10 @@ CreateReq    Proc near
     mov es,eax
 
 crLoop:
+    xor ebx,ebx
+    test ds:vfsp_flag,VFSP_FLAG_STOPPED
+    jnz crDone
+;
     EnterSection ds:vfsp_req_section
     mov ecx,MAX_VFS_REQ_COUNT
     mov edi,OFFSET vfsp_req_arr
@@ -1052,7 +1056,8 @@ crFound:
     sub bx,OFFSET vfsp_req_arr
     shr bx,1
     inc bx
-;
+
+crDone:
     pop ebp
     pop edi
     pop edx
@@ -1118,17 +1123,22 @@ StartOneRead    Endp
 ;
 ;       DESCRIPTION:    Start read req
 ;
+;                       The req can be completed and freed as soon as the section is left, so it
+;                       must not be used, or be in a segment register, if sectors remain. The
+;                       caller must not have it in other segment registers than DS.
+;
 ;       PARAMETERS:     DS          Req sel
 ;                       FS          Part sel
 ;                       BX          Req #
 ;
+;       RETURNS:        EAX         Remaining sectors
+;                       DS          Req sel if EAX is 0, otherwise 0
+;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 StartRead        Proc near
-    push ds
     push es
     push gs
-    push eax
     push ecx
     push edx
     push edi
@@ -1142,8 +1152,8 @@ StartRead        Proc near
     mov bp,1
     shl bp,cl
 ;
+    xor eax,eax
     test fs:vfsp_flag,VFSP_FLAG_STOPPED
-    stc
     jnz srrDone
 ;
     mov ds,fs:vfsp_disc_sel
@@ -1171,17 +1181,26 @@ srrNext:
     add edi,16
     loop srrLoop
 ;
+    mov eax,gs:vfs_rd_remain_count
+    or eax,eax
+    jz srrLeave
+;
+    xor edx,edx
+    mov gs,edx
+
+srrLeave:
     LeaveSection ds:vfs_section
+;
+    mov edx,gs
+    mov ds,edx
 
 srrDone:
     pop ebp
     pop edi
     pop edx
     pop ecx
-    pop eax
     pop gs
     pop es
-    pop ds
     ret
 StartRead     Endp
 
@@ -1325,9 +1344,11 @@ serv_file_read_req    Proc far
     call SortMsbReq
     call SortLsbReq
     call CreateReq
+;
+    xor eax,eax
+    mov es,eax
     call StartRead
 ;
-    mov eax,ds:vfs_rd_remain_count
     or eax,eax
     jz safrProcess
 ;
@@ -1339,6 +1360,7 @@ serv_file_read_req    Proc far
 safrProcess:    
     mov eax,ds
     mov gs,eax
+    mov es,eax
     call UnlinkRequest
 ;
     mov ds,fs:vfsp_disc_sel
@@ -1582,17 +1604,21 @@ serv_file_write_req    Proc far
     call SortMsbReq
     call SortLsbReq
     call CreateReq
+;
+    xor eax,eax
+    mov es,eax
     call StartRead
 ;
-    mov eax,ds
+    mov edx,ds
     pop edi
     pop ds
 ;
     push eax
+    push edx
     call CleanupWrite
     pop ds
+    pop eax
 ;
-    mov eax,ds:vfs_rd_remain_count
     or eax,eax
     jz safwProcess
 ;
@@ -1604,6 +1630,7 @@ serv_file_write_req    Proc far
 safwProcess:    
     mov eax,ds
     mov gs,eax
+    mov es,eax
     call UnlinkRequest
 ;
     mov ds,fs:vfsp_disc_sel

@@ -1678,7 +1678,12 @@ void TFs::Execute()
                 break;
         }
         else
+        {
             ServWaitVfsIoServer(FServer->GetHandle(), index);
+
+            if (!FServer->IsActive())
+                RdosWaitMilli(10);
+        }
     }
 
     FServerActive = false;
@@ -1698,6 +1703,11 @@ void TFs::Execute()
 void TFs::Run()
 {
     while (!FStopped)
+    {
         if (!FServer->WaitForMsg(this))
+        {
+            Stop();
             break;
+        }
+    }
 }

@@ -116,6 +116,10 @@ CreateDiscSel  Proc near
     mov es:vfs_cached_pages,0
     mov es:vfs_part_thread,0
     mov es:vfs_part_done,0
+    mov es:vfs_bitmap_count,0
+    InitSection es:vfs_bitmap_section
+    mov es:vfs_zero_page_count,0
+    InitSection es:vfs_zero_page_section
 ;
 ; test only
 ;
@@ -367,62 +371,88 @@ HandleToPartEs    Endp
     public HandleToPartFs
 
 HandleToPartFs    Proc near
+    call FindPartFs
+    jc htpfDone
+;
+    test fs:vfsp_flag,VFSP_FLAG_STOPPED
+    clc
+    jz htpfDone
+;
+    stc
+
+htpfDone:
+    ret
+HandleToPartFs    Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;       NAME:           FindPartFs
+;
+;       DESCRIPTION:    Convert from handle to partition selector, also if stopped
+;
+;       PARAMETERS:     EBX         VFS Handle
+;
+;       RETURNS:        FS          VFS part
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+    public FindPartFs
+
+FindPartFs    Proc near
     push eax
     push esi
 ;
     or bh,bh
-    jz htpfFail
+    jz fpfFail
 ;
     mov eax,ebx
     shr eax,24
     cmp al,VFS_HANDLE_SIG
-    jne htpfFail
+    jne fpfFail
 ;
     mov ax,SEG data
     mov fs,ax
     movzx eax,bh
     dec ax
     cmp ax,MAX_DISC_COUNT
-    jb htpfInRange
+    jb fpfInRange
 
-htpfFail:
+fpfFail:
     stc
-    jmp htpfDone
+    jmp fpfDone
 
-htpfInRange:
+fpfInRange:
     movzx esi,bh
     dec esi
     mov ax,fs:[2*esi].disc_arr
     or ax,ax
-    jz htpfFail
+    jz fpfFail
 ;
     mov fs,eax
     movzx esi,bl
     or esi,esi
-    jz htpfDisc
+    jz fpfDisc
 ;
     dec esi
     mov ax,fs:[2*esi].vfs_part_arr
-    jmp htpfValidate
+    jmp fpfValidate
 
-htpfDisc:
+fpfDisc:
     mov ax,fs:vfs_my_part
 
-htpfValidate:
+fpfValidate:
     or ax,ax
-    jz htpfFail
+    jz fpfFail
 ;
     mov fs,ax
-    test fs:vfsp_flag,VFSP_FLAG_STOPPED
-    jnz htpfFail
-;
     clc
 
-htpfDone:
+fpfDone:
     pop esi
     pop eax
     ret
-HandleToPartFs    Endp
+FindPartFs    Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;       
@@ -555,6 +585,77 @@ FileHandleToPartFs    Endp
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
 ;
+;       NAME:           EndPendDisc
+;
+;       DESCRIPTION:    Release threads that wait for partitions to be assigned
+;
+;       PARAMETERS:     DS      Disc sel
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+EndPendDisc  Proc near
+    push es
+    push eax
+    push ebx
+;
+    mov bx,SEG data
+    mov es,bx
+    mov ds:vfs_part_done,1
+;
+    xor bx,bx
+    xchg bx,ds:vfs_part_thread
+    Signal
+;
+    mov bx,es:assign_thread
+    Signal
+;
+    mov bx,es:disc_wait_thread
+    Signal
+;
+    pop ebx
+    pop eax
+    pop es
+    ret
+EndPendDisc  Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;       NAME:           ReleaseDisc
+;
+;       DESCRIPTION:    Release disc #
+;
+;       PARAMETERS:     DS      Disc sel
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+    public ReleaseDisc
+
+ReleaseDisc  Proc near
+    push es
+    push eax
+    push ebx
+;
+    mov bx,SEG data
+    mov es,bx
+    movzx ebx,ds:vfs_disc_nr
+    shl ebx,1
+    mov es:[ebx].disc_arr,0
+;
+    call EndPendDisc
+;
+    mov al,ds:vfs_disc_nr
+    RemoveVfsDisc
+;
+    pop ebx
+    pop eax
+    pop es
+    ret
+ReleaseDisc  Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
 ;       NAME:           HandleDiscMsg
 ;
 ;       DESCRIPTION:    Handle disc msg
@@ -594,17 +695,41 @@ hdCheckCmd:
     jmp hdRetry
 
 hdExit:
+    mov edx,400
+
+hdStopLoop:
     call StopPartitions
     call StopRequests
-    mov al,ds:vfs_disc_nr
-    RemoveVfsDisc
 ;
-    mov bx,SEG data
-    mov ds,bx
-    movzx bx,al
-    shl bx,1
-    mov ds:[bx].disc_arr,0
-    int 3
+    mov ecx,MAX_VFS_PARTITIONS
+    mov ebx,OFFSET vfs_part_arr
+
+hdPartLoop:
+    mov ax,ds:[ebx]
+    or ax,ax
+    jnz hdPartWait
+;
+    add ebx,2
+    loop hdPartLoop
+;
+; let the disc server see that the disc is stopped before the disc # is reused
+;
+    mov ax,250
+    WaitMilliSec
+    call ReleaseDisc
+    jmp hdDone
+
+hdPartWait:
+    mov ax,25
+    WaitMilliSec
+    sub edx,1
+    jnz hdStopLoop
+;
+; a partition server doesn't stop, so keep the disc # reserved
+;
+    call EndPendDisc
+
+hdDone:
     ret
 HandleDiscMsg  Endp
 

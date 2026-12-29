@@ -44,22 +44,6 @@ include vfs.inc
 
     .386p
 
-MAX_BITMAP_COUNT =  16
-MAX_PAGE_COUNT =  32
-
-data    SEGMENT byte public 'DATA'
-
-bitmap_count        DW ?
-bitmap_section      section_typ <>
-bitmap_arr          DD MAX_BITMAP_COUNT DUP (?)
-
-zero_page_count     DW ?
-zero_page_section   section_typ <>
-zero_page_arr       DD MAX_PAGE_COUNT DUP (?)
-
-data    ENDS
-
-
 ;;;;;;;;; INTERNAL PROCEDURES ;;;;;;;;;;;
 
 code    SEGMENT byte public 'CODE'
@@ -295,35 +279,33 @@ CreateEntry    Endp
 ;
 ;       DESCRIPTION:    Create
 ;
-;       PARAMETERS:     ES        Serv flat sel
+;       PARAMETERS:     DS        VFS sel
+;                       ES        Serv flat sel
 ;
 ;       RETURNS:        EAX       Entry linear
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 CreateBufEntry    Proc near
-    push ds
     push ecx
     push edx
     push edi
 ;
-    mov ax,SEG data
-    mov ds,ax
-    EnterSection ds:zero_page_section
-    mov cx,ds:zero_page_count
+    EnterSection ds:vfs_zero_page_section
+    mov cx,ds:vfs_zero_page_count
     or cx,cx
     jz cbfeAlloc
 ;
     mov di,cx
     dec di
     shl di,2
-    mov eax,ds:[di].zero_page_arr
-    dec ds:zero_page_count
-    LeaveSection ds:zero_page_section
+    mov eax,ds:[di].vfs_zero_page_arr
+    dec ds:vfs_zero_page_count
+    LeaveSection ds:vfs_zero_page_section
     jmp cbfeDone
 
 cbfeAlloc:
-    LeaveSection ds:zero_page_section
+    LeaveSection ds:vfs_zero_page_section
 ;
     mov eax,1000h
     AllocateBigServ
@@ -338,7 +320,6 @@ cbfeDone:
     pop edi
     pop edx
     pop ecx
-    pop ds
     ret
 CreateBufEntry    Endp
 
@@ -349,34 +330,32 @@ CreateBufEntry    Endp
 ;
 ;       DESCRIPTION:    Free
 ;
-;       PARAMETERS:     ES        Serv flat sel
+;       PARAMETERS:     DS        VFS sel
+;                       ES        Serv flat sel
 ;                       EAX       Entry linear
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 FreeBufEntry    Proc near
-    push ds
     push ecx
     push edx
     push edi
 ;
     and ax,0F000h
-    mov cx,SEG data
-    mov ds,cx
-    EnterSection ds:zero_page_section
-    mov cx,ds:zero_page_count
+    EnterSection ds:vfs_zero_page_section
+    mov cx,ds:vfs_zero_page_count
     cmp cx,MAX_PAGE_COUNT
     je fbfeFree
 ;
     mov di,cx
     shl di,2
-    mov ds:[di].zero_page_arr,eax
-    inc ds:zero_page_count
-    LeaveSection ds:zero_page_section
+    mov ds:[di].vfs_zero_page_arr,eax
+    inc ds:vfs_zero_page_count
+    LeaveSection ds:vfs_zero_page_section
     jmp fbfeDone
 
 fbfeFree:
-    LeaveSection ds:zero_page_section
+    LeaveSection ds:vfs_zero_page_section
 ;
     mov edx,eax
     mov ecx,1000h
@@ -386,7 +365,6 @@ fbfeDone:
     pop edi
     pop edx
     pop ecx
-    pop ds
     ret
 FreeBufEntry    Endp
 
@@ -397,35 +375,33 @@ FreeBufEntry    Endp
 ;
 ;       DESCRIPTION:    Create
 ;
-;       PARAMETERS:     ES        Serv flat sel
+;       PARAMETERS:     DS        VFS sel
+;                       ES        Serv flat sel
 ;
 ;       RETURNS:        EAX       Entry linear
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 CreateBitmapEntry    Proc near
-    push ds
     push ecx
     push edx
     push edi
 ;
-    mov ax,SEG data
-    mov ds,ax
-    EnterSection ds:bitmap_section
-    mov cx,ds:bitmap_count
+    EnterSection ds:vfs_bitmap_section
+    mov cx,ds:vfs_bitmap_count
     or cx,cx
     jz cbeAlloc
 ;
     mov di,cx
     dec di
     shl di,2
-    mov eax,ds:[di].bitmap_arr
-    dec ds:bitmap_count
-    LeaveSection ds:bitmap_section
+    mov eax,ds:[di].vfs_bitmap_arr
+    dec ds:vfs_bitmap_count
+    LeaveSection ds:vfs_bitmap_section
     jmp cbeDone
 
 cbeAlloc:
-    LeaveSection ds:bitmap_section
+    LeaveSection ds:vfs_bitmap_section
 ;
     mov eax,4000h
     AllocateBigServ
@@ -440,7 +416,6 @@ cbeDone:
     pop edi
     pop edx
     pop ecx
-    pop ds
     ret
 CreateBitmapEntry    Endp
 
@@ -451,44 +426,41 @@ CreateBitmapEntry    Endp
 ;
 ;       DESCRIPTION:    Free
 ;
-;       PARAMETERS:     ES        Serv flat sel
+;       PARAMETERS:     DS        VFS sel
+;                       ES        Serv flat sel
 ;                       EAX       Entry linear
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 FreeBitmapEntry    Proc near
-    push ds
     push ecx
     push edx
     push edi
 ;
     and ax,0F000h
-    mov cx,SEG data
-    mov ds,cx
-    EnterSection ds:bitmap_section
-    mov cx,ds:bitmap_count
+    EnterSection ds:vfs_bitmap_section
+    mov cx,ds:vfs_bitmap_count
     cmp cx,MAX_BITMAP_COUNT
     je fbeFree
 ;
     mov di,cx
     shl di,2
-    mov ds:[di].bitmap_arr,eax
-    inc ds:bitmap_count
-    LeaveSection ds:bitmap_section
+    mov ds:[di].vfs_bitmap_arr,eax
+    inc ds:vfs_bitmap_count
+    LeaveSection ds:vfs_bitmap_section
     jmp fbeDone
 
 fbeFree:
-    LeaveSection ds:bitmap_section
+    LeaveSection ds:vfs_bitmap_section
 ;
     mov edx,eax
-    mov ecx,1000h
+    mov ecx,4000h
     FreeBigServ
 
 fbeDone:
     pop edi
     pop edx
     pop ecx
-    pop ds
     ret
 FreeBitmapEntry    Endp
 
@@ -2810,29 +2782,6 @@ hdFail:
 hdExit:
     ret
 HandleDiscReq   Endp
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;
-;       NAME:           init_buf
-;
-;       description:    Init buffer
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-    public init_buf
-
-init_buf    Proc near
-    mov ax,SEG data
-    mov ds,ax
-    mov ds:bitmap_count,0
-    InitSection ds:bitmap_section
-;
-    mov ds:zero_page_count,0
-    InitSection ds:zero_page_section
-;
-    ret
-init_buf    Endp
 
 code    ENDS
 

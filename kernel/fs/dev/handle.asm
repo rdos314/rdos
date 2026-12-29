@@ -474,6 +474,15 @@ delete_proc_handle Proc far
     push ebx
     push ecx
 ;
+; servers on the same disc share the LDT, and thus proc_handle_sel, so it must
+; not be used or freed when one of them exits
+;
+    GetThread
+    mov ds,eax
+    mov ax,ds:p_serv_sel
+    or ax,ax
+    jnz dphDone
+;
     mov eax,proc_handle_sel
     mov ds,eax
 ;
@@ -508,7 +517,8 @@ dphNext:
     mov ebx,proc_handle_sel
     mov es,ebx
     FreeMem
-;
+
+dphDone:
     pop ecx
     pop ebx
     pop eax

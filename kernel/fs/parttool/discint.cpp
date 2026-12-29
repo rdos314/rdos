@@ -30,6 +30,7 @@
 ########################################################################*/
 
 #include <stdio.h>
+#include <string.h>
 #include <rdos.h>
 #include <serv.h>
 #include "discint.h"
@@ -78,6 +79,7 @@ TDiscReqEntry::TDiscReqEntry(TDiscReq *Req, long long StartSector, int SectorCou
     FStartSector = StartSector;
     FSectorCount = SectorCount;
     FData = 0;
+    FDummy = 0;
 
     FReq = Req;
 
@@ -102,6 +104,7 @@ TDiscReqEntry::TDiscReqEntry(TDiscReq *Req, long long StartSector, int SectorCou
     FStartSector = StartSector;
     FSectorCount = SectorCount;
     FData = 0;
+    FDummy = 0;
 
     FReq = Req;
 
@@ -128,8 +131,11 @@ TDiscReqEntry::~TDiscReqEntry()
 {
     FReq->Remove(this);
 
-    if (FData)
+    if (FData && FData != FDummy)
         ServUnmapVfsReq(FReq->FReq, FId);
+
+    if (FDummy)
+        delete[] FDummy;
 
     ServRemoveVfsSectors(FReq->FReq, FId);
 }
@@ -211,7 +217,27 @@ char *TDiscReqEntry::GetData()
 ##########################################################################*/
 char *TDiscReqEntry::Map()
 {
-    FData = ServMapVfsReq(FReq->FReq, FId);
+    int size;
+
+    FData = 0;
+
+    if (ServIsVfsActive(handle))
+        FData = ServMapVfsReq(FReq->FReq, FId);
+
+    // The disc is removed. Return dummy data that is end-of-chain in a FAT, and that isn't
+    // a valid boot sector or table, so the server can finish what it does and exit.
+
+    if (!FData && !ServIsVfsActive(handle))
+    {
+        if (!FDummy)
+        {
+            size = FSectorCount * 4096;
+            FDummy = new char[size];
+            memset(FDummy, 0xFF, size);
+        }
+        FData = FDummy;
+    }
+
     return FData;
 }
 
@@ -228,7 +254,9 @@ char *TDiscReqEntry::Map()
 ##########################################################################*/
 void TDiscReqEntry::Unmap()
 {
-    ServUnmapVfsReq(FReq->FReq, FId);
+    if (FData != FDummy)
+        ServUnmapVfsReq(FReq->FReq, FId);
+
     FData = 0;
 }
 
@@ -313,7 +341,7 @@ TDiscReq::~TDiscReq()
 ##########################################################################*/
 void TDiscReq::WaitForever()
 {
-    while (!ServIsVfsReqDone(FReq))
+    while (!ServIsVfsReqDone(FReq) && ServIsVfsActive(handle))
         RdosWaitForever(FWaitHandle);
 }
 

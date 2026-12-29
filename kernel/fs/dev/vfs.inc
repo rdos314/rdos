@@ -52,6 +52,9 @@ MAX_VFS_FILE_REQ_COUNT  = 4096
 
 MAX_PROC_COUNT           = 256
 
+MAX_BITMAP_COUNT   = 16
+MAX_PAGE_COUNT     = 32
+
 vfs_table_struc    STRUC
 
 ; IN  BX        Param
@@ -136,6 +139,16 @@ vfs_vendor_str           DB 256 DUP(?)
 
 vfs_my_part              DW ?
 vfs_part_arr             DW MAX_VFS_PARTITIONS DUP(?)
+
+; free server pages, these are only valid in the server address space of the disc
+
+vfs_bitmap_section       section_typ <>
+vfs_bitmap_count         DW ?
+vfs_bitmap_arr           DD MAX_BITMAP_COUNT DUP(?)
+
+vfs_zero_page_section    section_typ <>
+vfs_zero_page_count      DW ?
+vfs_zero_page_arr        DD MAX_PAGE_COUNT DUP(?)
 
 vfs_buf_count            DD ?
 

@@ -2907,6 +2907,16 @@ removed_process    PROC far
     or ecx,ecx
     jz rpfEnd
 ;
+; processes that never were part of a fork have no page tables to delete
+;
+    mov eax,es:pf_page_table
+    or eax,eax
+    jnz rpfFork
+;
+    LeaveSection ds:pr_section
+    jmp rpfDone
+
+rpfFork:
     EnterSection ds:pr_cow_section
     push ds
     mov eax,es

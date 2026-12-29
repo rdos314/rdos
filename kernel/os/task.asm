@@ -2191,11 +2191,19 @@ delete_process_sel Proc near
 ;
     mov ds,es:p_proc_sel
     mov ax,ds:pf_cur_dir_sel
+    or ax,ax
+    jz dpsCurDirOk
+;
     DeleteCurDir
-;
+
+dpsCurDirOk:
     mov ax,ds:pf_env_sel
-    DeleteEnvSel
+    or ax,ax
+    jz dpsEnvOk
 ;
+    DeleteEnvSel
+
+dpsEnvOk:
     mov ax,es:p_proc_id
     mov ds,es:p_prog_sel
     EnterSection ds:pr_section
@@ -8710,6 +8718,10 @@ create_process_sel Proc near
     mov es:pf_module_count,0
     mov es:pf_cur_dir_sel,0
     mov es:pf_env_sel,0
+    mov es:pf_ldt_obj,0
+    mov es:pf_handle_linear,0
+    mov es:pf_page_dir,0
+    mov es:pf_page_table,0
     mov es:pf_program_id,bx
     InitSection es:pf_section
 ;
@@ -9060,6 +9072,8 @@ init_thread_block       PROC near
     mov es:p_is_waiting,0
     mov es:p_flags,0
     mov es:p_sleep_sel,0
+    mov es:p_free_proc,0
+    mov es:p_free_proc+4,0
 ;
     add dx,dx
     mov es:p_prio,dx

@@ -51,7 +51,6 @@ code    SEGMENT byte public 'CODE'
     assume cs:code
 
     extern init_sys_handle:near
-    extern init_buf:near
     extern init_server:near
     extern init_disc:near
     extern init_dir:near
@@ -60,6 +59,8 @@ code    SEGMENT byte public 'CODE'
 
     extern HandleDiscReq:near
     extern HandleDiscMsg:near
+    extern ReleaseDisc:near
+    extern StopPartitions:near
     extern CreateBuffer:near
     extern CreateDiscSel:near
     extern InitPartSel:near
@@ -253,7 +254,7 @@ VfsServer:
 ;
     mov bx,ds:vfs_param
     call fword ptr ds:vfs_init
-    jc vfsTerm
+    jc vfsFail
 ;
     mov ds:vfs_sectors,eax
     mov ds:vfs_sectors+4,edx
@@ -297,11 +298,17 @@ VfsServer:
     call CreateBuffer
     call CreateDiscThread
     call HandleDiscReq
+    call StopPartitions
     mov ds:vfs_server,0
 
 vfsExit:
     mov bx,ds:vfs_param
     call fword ptr ds:vfs_exit
+    jmp vfsTerm
+
+vfsFail:
+    call ReleaseDisc
+    mov ds:vfs_server,0
 
 vfsTerm:
     mov ax,25
@@ -393,7 +400,6 @@ stop_vfs    Endp
 
 init    Proc far
     call init_sys_handle
-    call init_buf
     call init_server
     call init_disc
     call init_dir

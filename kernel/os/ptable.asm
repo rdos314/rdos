@@ -749,6 +749,16 @@ fpGlobalLoop32:
     test al,1
     jz fpGlobalNext32
 ;
+; server page tables are shared between servers, so only unlink them
+;
+    cmp edi,flat_size SHR 20
+    jae fpGlobalNotServ32
+;
+    xor eax,eax
+    mov es:[edi],eax
+    jmp fpGlobalNext32
+
+fpGlobalNotServ32:
     test ax,800h
     jnz fpGlobalNext32
 ;
@@ -3601,6 +3611,17 @@ fpGlobalLoop64:
     test al,1
     jz fpGlobalNext64
 ;
+; server page tables are shared between servers, so only unlink them
+;
+    cmp edi,flat_size SHR 18
+    jae fpGlobalNotServ64
+;
+    xor eax,eax
+    mov es:[edi],eax
+    mov es:[edi+4],eax
+    jmp fpGlobalNext64
+
+fpGlobalNotServ64:
     test ax,800h
     jnz fpGlobalNext64
 ;

@@ -971,6 +971,8 @@ AddWaitReq  Endp
 ;                       EDX:EAX        Par64
 ;                       ECX            Par32
 ;
+;       RETURNS:        CY             No server
+;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 AddReq     Proc near
@@ -989,7 +991,7 @@ arRetry:
     push eax
     mov ax,ds:vfsp_io_sel
     or ax,ax
-    jz arDone
+    jz arNoServer
 ;
     mov es,eax
     movzx esi,ds:vfsp_io_wr_ptr
@@ -1003,6 +1005,12 @@ arRetry:
     mov ax,25
     WaitMilliSec
     jmp arRetry
+
+arNoServer:
+    pop eax
+    LeaveSection ds:vfsp_io_section
+    stc
+    jmp arExit
  
 arRoom:
     mov es:[esi].fqe_p64,eax
@@ -1022,7 +1030,9 @@ arRoom:
 
 arDone:
     LeaveSection ds:vfsp_io_section
-;
+    clc
+
+arExit:
     pop edi
     pop esi
     pop ebx
@@ -1343,6 +1353,9 @@ WaitForReq      Proc near
     call UpdateMap
 
 wfrWait:
+    call IsFileStopped
+    jc wfrDone
+;
     WaitForSignal
 ;
     EnterSection ds:kf_section
@@ -1355,6 +1368,7 @@ wfrWait:
     mov ax,20
     WaitMilliSec
     pop eax
+    stc
     jmp wfrDone
 
 wfrCheck:
@@ -1442,6 +1456,9 @@ WaitForGrow      Proc near
     call UpdateMap
 
 wfgWait:
+    call IsFileStopped
+    jc wfgDone
+;
     WaitForSignal
 ;
     EnterSection ds:kf_section
@@ -1454,6 +1471,7 @@ wfgWait:
     mov ax,20
     WaitMilliSec
     pop eax
+    stc
     jmp wfgDone
 
 wfgCheck:
@@ -2592,6 +2610,100 @@ dmLeave:
     pop es
     ret
 DeleteMap  Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;       NAME:           IsFileStopped
+;
+;       DESCRIPTION:    Check if the disc of the file is stopped
+;
+;       PARAMETERS:     DS                 Sys interface
+;
+;       RETURNS:        CY                 Stopped
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+IsFileStopped  Proc near
+    push fs
+;
+    mov fs,ds:kf_part_sel
+    test fs:vfsp_flag,VFSP_FLAG_STOPPED
+    clc
+    jz ifsDone
+;
+    stc
+
+ifsDone:
+    pop fs
+    ret
+IsFileStopped  Endp
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;
+;
+;       NAME:           StopPartFiles
+;
+;       DESCRIPTION:    Wake up all threads that wait for file data
+;
+;       PARAMETERS:     FS                 Part sel
+;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+    public StopPartFiles
+
+StopPartFiles  Proc near
+    push ds
+    push es
+    pushad
+;
+    mov eax,fs
+    mov es,eax
+    EnterSection es:vfsp_req_section
+;
+    mov ebp,MAX_VFS_FILE_COUNT
+    mov edi,OFFSET vfsp_file_arr
+
+spfLoop:
+    mov ax,fs:[edi].ff_sel
+    or ax,ax
+    jz spfNext
+;
+    mov ds,ax
+    EnterSection ds:kf_section
+;
+    xor esi,esi
+    xchg esi,ds:kf_wait_list
+
+spfWaitLoop:
+    or esi,esi
+    jz spfLeave
+;
+    mov bx,ds:[esi].kwe_thread
+    Signal
+;
+    mov edx,esi
+    mov esi,ds:[esi].kwe_next
+    dec ds:kf_wait_count
+    mov cx,SIZE kernel_wait_entry
+    FreeBlk
+    jmp spfWaitLoop
+
+spfLeave:
+    LeaveSection ds:kf_section
+
+spfNext:
+    add edi,SIZE file_part_struc
+    sub ebp,1
+    jnz spfLoop
+;
+    LeaveSection es:vfsp_req_section
+;
+    popad
+    pop es
+    pop ds
+    ret
+StopPartFiles  Endp
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;       
@@ -4027,6 +4139,9 @@ WaitForKernelReq   Proc near
     call UpdateKernelMap
 
 wfkrWait:
+    call IsFileStopped
+    jc wfkrDone
+;
     WaitForSignal
 ;
     EnterSection ds:kf_section
@@ -4039,6 +4154,7 @@ wfkrWait:
     mov ax,20
     WaitMilliSec
     pop eax
+    stc
     jmp wfkrDone
 
 wfkrCheck:
@@ -4122,6 +4238,9 @@ WaitForKernelGrow      Proc near
     call UpdateKernelMap
 
 wfkgWait:
+    call IsFileStopped
+    jc wfkgDone
+;
     WaitForSignal
 ;
     EnterSection ds:kf_section
@@ -4134,6 +4253,7 @@ wfkgWait:
     mov ax,20
     WaitMilliSec
     pop eax
+    stc
     jmp wfkgDone
 
 wfkgCheck:
@@ -4452,9 +4572,11 @@ DeleteHandleObj  Proc far
     mov ds,ds:pf_file_sel
     mov ebx,REQ_DELETE
     call AddReq
+    jc dhoDone
 ;
     WaitForSignal
-;
+
+dhoDone:
     pop ecx
     pop ebx
     pop eax
@@ -4930,9 +5052,11 @@ SetSizeSel    Proc far
 ;
     mov ebx,REQ_SIZE
     call AddReq
+    jc sssDone
 ;
     WaitForSignal
-;
+
+sssDone:
     pop ecx
     pop ebx
     pop ds
@@ -6520,9 +6644,11 @@ SetKernelSizeObj    Proc far
 ;
     mov ebx,REQ_SIZE
     call AddReq
+    jc sksDone
 ;
     WaitForSignal
-;
+
+sksDone:
     pop ecx
     pop ebx
     pop ds

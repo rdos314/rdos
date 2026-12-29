@@ -120,6 +120,8 @@ code    SEGMENT byte public 'CODE'
     extern FindVfsHandle:near
     extern HandleToPartEs:near
     extern HandleToPartFs:near
+    extern FindPartFs:near
+    extern StopPartFiles:near
     extern HandleToDisc:near
     extern UnlinkPartEs:near
     extern AddToBitmap:near
@@ -422,6 +424,9 @@ sprLoop:
     jz sprNext
 ;
     mov gs,ax
+    cmp gs:vfsr_callback,OFFSET NotifyReq
+    jne sprNext
+;
     xor ax,ax
     xchg ax,gs:vfsrh_wait_obj
     or ax,ax
@@ -465,6 +470,16 @@ StopRequests    Proc near
 ;
     push ebx
 ;
+    EnterSection ds:vfs_section
+;
+    mov si,ds:vfs_my_part
+    or si,si
+    jz srParts
+;
+    mov fs,si
+    call StopPartRequests
+
+srParts:
     mov ebx,OFFSET vfs_part_arr
     mov ebp,MAX_VFS_PARTITIONS
 
@@ -480,6 +495,8 @@ srNext:
     add ebx,2
     sub ebp,1
     jnz srLoop
+;
+    LeaveSection ds:vfs_section
 ;
     pop ebx
 ;
@@ -733,29 +750,50 @@ NotifyVfs    Endp
     public StopPartitions
 
 StopPartitions   Proc near
-    push es
+    push fs
     push eax
     push ebx
+    push ecx
 ;
+    mov ax,ds:vfs_my_part
+    or ax,ax
+    jz spParts
+;
+    mov fs,ax
+    or fs:vfsp_flag,VFSP_FLAG_STOPPED
+    mov bx,fs:vfsp_cmd_thread
+    Signal
+
+spParts:
     mov ecx,MAX_VFS_PARTITIONS
-    mov ebx,vfs_part_arr
+    mov ebx,OFFSET vfs_part_arr
 
 spLoop:
     mov ax,ds:[ebx]
     or ax,ax
     jz spNext
 ;
-    mov es,ax
-    or es:vfsp_flag,VFSP_FLAG_STOPPED
+    mov fs,ax
+    or fs:vfsp_flag,VFSP_FLAG_STOPPED
+;
+    push ebx
+    mov bx,fs:vfsp_cmd_thread
+    Signal
+    mov bx,fs:vfsp_io_thread
+    Signal
+    pop ebx
+;
+    call StopPartFiles
 
 spNext:
     add ebx,2
-    loop spLoop
+    sub ecx,1
+    jnz spLoop
 ;
+    pop ecx
     pop ebx
     pop eax
-    pop es
-    ret
+    pop fs
     ret
 StopPartitions   Endp
 
@@ -1124,6 +1162,7 @@ serv_close_part    Proc far
     pushad
 ;
     call UnlinkPartEs
+    jc scpDone
 ;
     mov al,es:vfsp_drive_nr
     CloseVfsDrive
@@ -1134,8 +1173,15 @@ serv_close_part    Proc far
     mov ds,eax
     mov ds:[ebx].drive_arr,0
 ;
-    FreeMem
+; threads and open files might still use the partition if the disc was removed
 ;
+    mov ds,es:vfsp_disc_sel
+    test ds:vfs_flags,VFS_FLAG_STOPPED
+    jnz scpDone
+;
+    FreeMem
+
+scpDone:
     popad
     pop es
     pop ds
@@ -2702,6 +2748,7 @@ mvrPart:
     jnz mvrReq
 
 mvrFail:
+    xor edx,edx
     stc
     jmp mvrDone
 
@@ -2956,17 +3003,20 @@ wait_for_vfs_cmd   Proc far
     mov ds:vfsp_cmd_thread,ax
     jmp wfcCheck
 
+wfcStopped:
+    mov ds:vfsp_cmd_thread,0
+    stc
+    jmp wfcDone
+
 wfcRetry:
     test ds:vfsp_flag,VFSP_FLAG_STOPPED
-    stc
-    jnz wfcDone
+    jnz wfcStopped
 ;
     WaitForSignal
 
 wfcCheck:
     test ds:vfsp_flag,VFSP_FLAG_STOPPED
-    stc
-    jnz wfcDone
+    jnz wfcStopped
 ;
     movzx ebx,ds:vfsp_cmd_head
     mov al,ds:[ebx].vfsp_cmd_ring
@@ -3749,6 +3799,10 @@ data_reply  Endp
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+; time between checks if the disc is stopped, 250 ms
+
+STOP_CHECK_TICS = 298295
+
     public RunMsg
 
 reply_tab:
@@ -3783,7 +3837,15 @@ rmSaveTail:
     Signal
 
 rmWait:
-    WaitForSignal
+    push eax
+    push edx
+    GetSystemTime
+    add eax,STOP_CHECK_TICS
+    adc edx,0
+    WaitForSignalWithTimeout
+    pop edx
+    pop eax
+;
     test ds:vfs_flags,VFS_FLAG_STOPPED
     jnz rmFail
 ;
@@ -4160,7 +4222,7 @@ stop_vfs_io_server    Proc far
     push fs
     pushad
 ;
-    call HandleToPartFs
+    call FindPartFs
     jc evioDone
 ;
     mov eax,fs
@@ -4181,7 +4243,7 @@ evioFree:
     xor bx,bx
     xchg bx,ds:vfsp_io_sel
     or bx,bx
-    jz evioDone
+    jz evioLeave
 ;
     mov ax,10
     WaitMilliSec
@@ -4196,9 +4258,10 @@ evioFree:
     FreeMem
     clc
 
-evioDone:
+evioLeave:
     LeaveSection ds:vfsp_io_section
-;
+
+evioDone:
     popad
     pop fs
     pop es

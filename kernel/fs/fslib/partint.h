@@ -61,6 +61,7 @@ protected:
     long long FStartSector;
     int FSectorCount;
     char *FData;
+    char *FDummy;
     bool FMapped;
 
     TPartReq *FReq;
