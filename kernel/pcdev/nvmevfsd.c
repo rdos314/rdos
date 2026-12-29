@@ -59,13 +59,9 @@
 #define DONE_INTERVAL       100         /* ms */
 #define FLUSH_DELAY         50          /* ms */
 
-/* VFS never has more than 512 pages in a request. It checks the maximum
-   after it has added a page, and allocates a buffer with this many
-   entries. The extra 8 are needed since the first page of a write can be
-   partial, so the maximum could otherwise be passed */
+/* VFS never has more than 512 pages in a request */
 
 #define MAX_REQ_SIZE        0x200000
-#define EXTRA_REQ_SECTORS   8
 
 #pragma pack( __push, 1 )
 
@@ -285,7 +281,7 @@ static void InstallDisc(struct TNvme *nvme, int index)
     disc->Ns = ns;
     disc->Sectors = ns->Sectors;
     disc->SectorSize = (unsigned short)ns->SectorSize;
-    disc->MaxReq = (unsigned short)(MAX_REQ_SIZE / ns->SectorSize + EXTRA_REQ_SECTORS);
+    disc->MaxReq = (unsigned short)(MAX_REQ_SIZE / ns->SectorSize);
     strcpy(disc->Vendor, nvme->Model);
 
     strcpy(disc->Name, "NVMe ");

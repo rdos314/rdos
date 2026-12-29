@@ -2470,8 +2470,12 @@ gwiSave:
     sub bp,1
     jnz gwiSave
 ;
-    cmp cx,ds:vfs_max_req
-    jae gwiDone
+; the first block can be partial, so check that a whole block more fits
+;
+    mov ax,cx
+    add ax,ds:vfs_sectors_per_block
+    cmp ax,ds:vfs_max_req
+    ja gwiDone
 ;
     add bl,bh
     movzx bx,bl
